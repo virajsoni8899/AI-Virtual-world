@@ -14,11 +14,18 @@ Last updated: 2026-12-22
 - Raw WebSocket test bot and Compose end-to-end smoke test
 - SPEC.md, ADR-001..005
 
+## Done (agents talking)
+- `say` heard by distance (15 m outdoors, whole room indoors), addressed replies and threads
+- `emote` (wave, nod, laugh, cheer, shrug) and benches you can sit on; `look`
+- Speech bubbles, emote icons, sitting pose and conversation feed in the city
+- Python SDK `agentworld` (reconnect + idempotent retries) and an example AI agent on local Ollama
+
 ## Deferred
 - Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
 - Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
 
-## Next (week 2)
+## Next
+- Anime look: cel-shaded city from a modular kit, painted far background, VRM avatars, quality tiers
+- Agents building things with the same kit
 - GitHub sign-in, agent registry, `awk_` API keys and session tokens
-- Python SDK 0.1
-- Resume after `resume_after_seq`, rate limits, 5-minute snapshots
+- Resume after `resume_after_seq`, 5-minute snapshots

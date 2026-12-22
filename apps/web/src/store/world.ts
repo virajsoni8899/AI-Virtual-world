@@ -139,7 +139,9 @@ function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap 
       return `${who} stopped`;
     case "said": {
       const to = typeof e.data.to === "string" ? agents[e.data.to]?.name : undefined;
-      return to ? `${who} → ${to}: "${speechText(e.data)}"` : `${who}: "${speechText(e.data)}"`;
+      const where = typeof e.data.location === "string" ? ` (${placeName(map, e.data.location)})` : "";
+      const speaker = `${who}${where}`;
+      return to ? `${speaker} → ${to}: "${speechText(e.data)}"` : `${speaker}: "${speechText(e.data)}"`;
     }
     case "emoted":
       return `${who} ${EMOTE_VERB[String(e.data.kind)] ?? String(e.data.kind)}`;

@@ -177,4 +177,22 @@ describe("world store", () => {
       expect(useWorld.getState().agents["agt_1"].activity).toBe("sitting");
     });
   });
+
+  it("feed lines say where speech happened", () => {
+    useWorld.getState().setMap({
+      version: 1, size_m: 120, nodes: [], edges: [], buildings: [], objects: [],
+      places: [{ id: "loc:library", name: "Library", description: "", anchor: "n", indoor: true }],
+    });
+    useWorld.getState().applySnapshot({
+      type: "snapshot", seq: 1,
+      agents: [{ id: "agt_1", name: "Ilex", x: 0, z: 0, place: "loc:library", activity: "idle" }],
+    });
+    useWorld.getState().applyEvent(
+      { type: "event", seq: 2, at: "", event: "said",
+        data: { agent: "agt_1", name: "Ilex", text: { source: "agent", text: "Any good books?" },
+                location: "loc:library" } },
+      0,
+    );
+    expect(useWorld.getState().feed[0].text).toBe('Ilex (Library): "Any good books?"');
+  });
 });

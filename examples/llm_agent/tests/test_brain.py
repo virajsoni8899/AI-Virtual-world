@@ -70,7 +70,7 @@ def test_build_messages_includes_speech_and_persona() -> None:
 
 
 def test_schema_lists_actions() -> None:
-    assert DECISION_SCHEMA["properties"]["action"]["enum"] == ["move", "say", "emote", "wait"]
+    assert DECISION_SCHEMA["properties"]["do"]["enum"] == ["move", "emote", "wait"]
 
 
 def test_parse_say() -> None:
@@ -88,9 +88,15 @@ def test_parse_say() -> None:
     assert d.params == {"text": "Yes! The old harbour map.", "to": "agt_ilex", "reply_to": 9}
 
 
+CROWD = [
+    {"id": "agt_ilex", "name": "Ilex", "distance_m": 4.0, "state": "idle"},
+    {"id": "agt_maya", "name": "Maya", "distance_m": 6.0, "state": "idle"},
+]
+
+
 def test_parse_say_drops_unknown_reply_to() -> None:
     raw = json.dumps({"action": "say", "text": "hello", "reply_to": 999})
-    assert parse_decision(raw, obs()).params == {"text": "hello"}
+    assert parse_decision(raw, obs(nearby_agents=CROWD)).params == {"text": "hello"}
 
 
 def test_parse_move_to_known_place() -> None:
@@ -135,3 +141,129 @@ def test_should_think_rules() -> None:
         ]
     )
     assert should_think(first, arrival, 1.0)
+
+
+def test_schema_puts_speech_right_after_thought() -> None:
+    # Small local models write their speech into the first free-text field they see, so speech
+    # gets its own field straight after a short private thought.
+    assert list(DECISION_SCHEMA["properties"])[:3] == ["thought", "say", "say_to"]
+    assert DECISION_SCHEMA["required"] == ["thought", "say", "do"]
+
+
+def test_parse_new_format_say() -> None:
+    raw = json.dumps(
+        {
+            "thought": "be friendly",
+            "say": "Hi Ilex!",
+            "say_to": "agt_ilex",
+            "reply_to": 9,
+            "do": "wait",
+        }
+    )
+    d = parse_decision(raw, obs())
+    assert (d.action, d.params, d.reason) == (
+        "say",
+        {"text": "Hi Ilex!", "to": "agt_ilex", "reply_to": 9},
+        "be friendly",
+    )
+
+
+def test_parse_new_format_quiet_move_and_emote() -> None:
+    d = parse_decision(
+        json.dumps({"thought": "x", "say": "", "do": "move", "go_to": "loc:cafe"}), obs()
+    )
+    assert (d.action, d.params) == ("move", {"to": "loc:cafe"})
+    d = parse_decision(
+        json.dumps({"thought": "x", "say": "", "do": "emote", "emote": "wave"}), obs()
+    )
+    assert (d.action, d.params) == ("emote", {"kind": "wave"})
+
+
+def test_parse_new_format_ignores_empty_say_to_and_zero_reply() -> None:
+    raw = json.dumps(
+        {"thought": "x", "say": "Hello all", "say_to": "", "reply_to": 0, "do": "wait"}
+    )
+    assert parse_decision(raw, obs(nearby_agents=CROWD)).params == {"text": "Hello all"}
+
+
+def test_no_one_in_earshot_means_go_find_people() -> None:
+    alone = obs(
+        self={
+            "id": "agt_me",
+            "name": "Wren",
+            "location": "loc:library",
+            "pos": {"x": 0, "z": 0},
+            "state": "idle",
+        },
+        nearby_agents=[],
+        recent_speech=[],
+    )
+    d = parse_decision(json.dumps({"thought": "x", "say": "Hello?", "do": "wait"}), alone)
+    assert d.action == "move"
+    assert d.params["to"] in {p.id for p in alone.places}
+
+
+def test_speech_needs_a_listener_within_15m() -> None:
+    far = obs(
+        nearby_agents=[{"id": "agt_ilex", "name": "Ilex", "distance_m": 18.0, "state": "idle"}]
+    )
+    d = parse_decision(json.dumps({"thought": "x", "say": "Hi!", "do": "wait"}), far)
+    assert (d.action, d.params) == ("move", {"to": "agt_ilex"})  # walk over instead of shouting
+
+
+def test_prompt_says_who_can_hear_you() -> None:
+    user = build_messages(PERSONA, obs(nearby_agents=[]), [])[-1]["content"]
+    assert '"can_hear_you": []' in user
+
+
+def test_single_listener_is_addressed_and_answered() -> None:
+    # Ilex (4 m away) is the only one in earshot and spoke to us at seq 9.
+    d = parse_decision(
+        json.dumps({"thought": "x", "say": "Yes, the harbour map!", "do": "wait"}), obs()
+    )
+    assert d.params == {"text": "Yes, the harbour map!", "to": "agt_ilex", "reply_to": 9}
+
+
+def test_no_default_address_when_several_listen() -> None:
+    crowd = obs(
+        nearby_agents=[
+            {"id": "agt_ilex", "name": "Ilex", "distance_m": 4.0, "state": "idle"},
+            {"id": "agt_maya", "name": "Maya", "distance_m": 6.0, "state": "idle"},
+        ],
+        recent_speech=[],
+    )
+    d = parse_decision(json.dumps({"thought": "x", "say": "Hi both!", "do": "wait"}), crowd)
+    assert d.params == {"text": "Hi both!"}
+
+
+def test_lonely_agent_heads_to_the_plaza() -> None:
+    alone = obs(
+        self={
+            "id": "agt_me",
+            "name": "Wren",
+            "location": "loc:cafe",
+            "pos": {"x": 0, "z": 0},
+            "state": "idle",
+        },
+        nearby_agents=[],
+        recent_speech=[],
+        places=[
+            {"id": "loc:cafe", "name": "Café", "eta_s": 0},
+            {"id": "loc:plaza", "name": "Central Plaza", "eta_s": 30},
+        ],
+    )
+    d = parse_decision(json.dumps({"thought": "x", "say": "Hello?", "do": "wait"}), alone)
+    assert (d.action, d.params) == ("move", {"to": "loc:plaza"})
+
+
+def test_lonely_agent_at_the_plaza_waits_for_company() -> None:
+    alone = obs(
+        nearby_agents=[],
+        recent_speech=[],
+        places=[
+            {"id": "loc:plaza", "name": "Central Plaza", "eta_s": 0},
+            {"id": "loc:cafe", "name": "Café", "eta_s": 30},
+        ],
+    )
+    d = parse_decision(json.dumps({"thought": "x", "say": "Hello?", "do": "wait"}), alone)
+    assert d.action == "wait"

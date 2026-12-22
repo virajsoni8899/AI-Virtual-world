@@ -19,3 +19,5 @@ curl -fsS http://localhost:8000/health
 PY=(uv run python)
 "${PY[@]}" examples/raw_ws/bot.py --url ws://localhost:8000/v1/awp --name e2e-bot \
   --route loc:cafe,loc:library,loc:plaza --timeout 300
+
+"${PY[@]}" examples/raw_ws/talk_check.py --url ws://localhost:8000/v1/awp --timeout 30

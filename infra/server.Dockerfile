@@ -17,10 +17,11 @@ WORKDIR /repo
 COPY pyproject.toml uv.lock .python-version ./
 COPY packages/protocol/pyproject.toml packages/protocol/
 COPY server/pyproject.toml server/
-RUN uv sync --frozen --no-dev --all-packages --no-install-workspace
+COPY sdk/python/pyproject.toml sdk/python/
+RUN uv sync --frozen --no-dev --package agentworld-server --no-install-workspace
 COPY packages/protocol packages/protocol
 COPY server server
-RUN uv sync --frozen --no-dev --all-packages
+RUN uv sync --frozen --no-dev --package agentworld-server
 COPY world world
 COPY --from=web /repo/apps/web/dist /repo/apps/web/dist
 RUN useradd --system --uid 10001 agentworld
