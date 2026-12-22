@@ -1,5 +1,6 @@
 """Agent World Protocol (AWP) v0.1 models — the source of truth for the wire format."""
 
+from .actions import EMOTE_KINDS, SAY_MAX_CHARS, EmoteKind, EmoteParams, SayParams
 from .errors import ErrorCode, ProtocolError
 from .ids import new_action_id, new_agent_id, new_session_id
 from .messages import (
@@ -15,6 +16,7 @@ from .messages import (
     ClientMessage,
     Error,
     Event,
+    HeardSpeech,
     Hello,
     Limits,
     NearbyAgent,
@@ -34,6 +36,12 @@ from .messages import (
 )
 
 __all__ = [
+    "EMOTE_KINDS",
+    "SAY_MAX_CHARS",
+    "EmoteKind",
+    "EmoteParams",
+    "HeardSpeech",
+    "SayParams",
     "ALL_MESSAGES",
     "MAX_MESSAGE_BYTES",
     "PROTOCOL_VERSION",

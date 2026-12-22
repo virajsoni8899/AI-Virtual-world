@@ -52,6 +52,20 @@ TINY_CITY = {
             "indoor": False,
         },
         {
+            "id": "loc:b",
+            "name": "Place B",
+            "description": "B.",
+            "anchor": "node:b",
+            "indoor": False,
+        },
+        {
+            "id": "loc:room",
+            "name": "Room",
+            "description": "An indoor room.",
+            "anchor": "node:d",
+            "indoor": True,
+        },
+        {
             "id": "loc:island",
             "name": "Island",
             "description": "Cut off.",
@@ -67,6 +81,13 @@ TINY_CITY = {
             "name": "Board",
             "node": "node:b",
             "verbs": ["read", "post"],
+        },
+        {
+            "id": "obj:bench",
+            "kind": "bench",
+            "name": "Bench",
+            "node": "node:c",
+            "verbs": ["sit", "stand"],
         },
     ],
 }

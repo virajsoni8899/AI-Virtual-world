@@ -1,5 +1,23 @@
 {
   "$defs": {
+    "AgentRef": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "AgentRef",
+      "type": "object"
+    },
     "Capabilities": {
       "properties": {
         "actions": {
@@ -14,6 +32,61 @@
         "actions"
       ],
       "title": "Capabilities",
+      "type": "object"
+    },
+    "HeardSpeech": {
+      "properties": {
+        "age_s": {
+          "title": "Age S",
+          "type": "number"
+        },
+        "distance_m": {
+          "title": "Distance M",
+          "type": "number"
+        },
+        "from": {
+          "$ref": "#/$defs/AgentRef"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reply To"
+        },
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "text": {
+          "$ref": "#/$defs/Text"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To"
+        }
+      },
+      "required": [
+        "seq",
+        "from",
+        "text",
+        "distance_m",
+        "age_s"
+      ],
+      "title": "HeardSpeech",
       "type": "object"
     },
     "NearbyAgent": {
@@ -40,6 +113,18 @@
           "title": "Distance M",
           "type": "number"
         },
+        "emote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emote"
+        },
         "id": {
           "title": "Id",
           "type": "string"
@@ -51,6 +136,18 @@
         "state": {
           "title": "State",
           "type": "string"
+        },
+        "talking_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Talking To"
         }
       },
       "required": [
@@ -262,8 +359,7 @@
     },
     "recent_speech": {
       "items": {
-        "additionalProperties": true,
-        "type": "object"
+        "$ref": "#/$defs/HeardSpeech"
       },
       "title": "Recent Speech",
       "type": "array"

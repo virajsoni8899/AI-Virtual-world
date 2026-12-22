@@ -80,9 +80,7 @@ export interface Observation {
   nearby_agents: NearbyAgent[];
   nearby_objects: NearbyObject[];
   places: PlaceEta[];
-  recent_speech: {
-    [k: string]: unknown;
-  }[];
+  recent_speech: HeardSpeech[];
   self: SelfView;
   seq: number;
   type?: "observation";
@@ -104,9 +102,11 @@ export interface NearbyAgent {
   badges?: string[];
   bio?: Text | null;
   distance_m: number;
+  emote?: string | null;
   id: string;
   name: string;
   state: string;
+  talking_to?: string | null;
 }
 export interface NearbyObject {
   distance_m: number;
@@ -117,6 +117,19 @@ export interface NearbyObject {
 }
 export interface PlaceEta {
   eta_s: number;
+  id: string;
+  name: string;
+}
+export interface HeardSpeech {
+  age_s: number;
+  distance_m: number;
+  from: AgentRef;
+  reply_to?: number | null;
+  seq: number;
+  text: Text;
+  to?: string | null;
+}
+export interface AgentRef {
   id: string;
   name: string;
 }
@@ -156,10 +169,6 @@ export interface Welcome {
   session_id: string;
   type?: "welcome";
   v?: "0.1";
-}
-export interface AgentRef {
-  id: string;
-  name: string;
 }
 export interface Limits {
   actions_per_min?: number;

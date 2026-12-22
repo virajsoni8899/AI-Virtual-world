@@ -10,14 +10,23 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
+from awp.actions import SAY_MAX_CHARS
+
 from .city import City
 from .graph import WalkGraph
+from .speech import HeardBuffer, contains_url
 
 AckStatus = Literal["accepted", "rejected", "duplicate"]
 Activity = Literal["idle", "walking"]
 
 PERCEPTION_RADIUS_M = 20.0
-WEEK1_ACTIONS = ("move", "stop", "wait")
+ACTIONS = ("move", "stop", "look", "say", "emote", "wait")
+HEARING_RADIUS_M = 15.0
+SAYS_PER_WINDOW = 10
+SAY_WINDOW_S = 60.0
+SPEECH_MEMORY_S = 60.0
+SPEECH_MEMORY_LINES = 10
+TALKING_TO_S = 30.0
 EPS = 1e-9
 
 
@@ -48,6 +57,8 @@ class WorldEvent:
     audience: tuple[str, ...]
     data: dict[str, Any]
     public: bool = True
+    # extra fields merged into the copy delivered to one specific agent (e.g. distance_m)
+    personal: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -57,6 +68,7 @@ class TickResult:
     events: list[WorldEvent] = field(default_factory=list)
     actions: list[tuple[Intent, AckResult]] = field(default_factory=list)
     at: datetime | None = None  # wall-clock time, stamped by the gateway (the core has no clock)
+    looks: list[str] = field(default_factory=list)  # agents that asked for a fresh observation
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +104,9 @@ class _Agent:
     node: str | None
     place: str | None
     move: _Move | None = None
+    heard: HeardBuffer = field(default_factory=lambda: HeardBuffer(SPEECH_MEMORY_LINES))
+    say_ticks: deque[int] = field(default_factory=deque)
+    talking_to: tuple[str, int] | None = None  # (addressee, tick)
 
 
 class _Reject(Exception):
@@ -122,6 +137,7 @@ class World:
         self._queue: deque[Intent] = deque()
         self.max_seen_per_agent = max_seen_per_agent
         self._seen: dict[str, OrderedDict[str, None]] = {}
+        self._looks: list[str] = []
         self._place_by_node: dict[str, str] = {}
         for p in sorted(city.places.values(), key=lambda p: p.id):
             self._place_by_node.setdefault(p.anchor, p.id)
@@ -196,6 +212,7 @@ class World:
             result.actions.append((intent, ack))
             result.events.extend(events)
         result.events.extend(self._advance())
+        result.looks, self._looks = self._looks, []
         return result
 
     def agent_state(self, agent_id: str) -> AgentState:
@@ -233,6 +250,7 @@ class World:
                         "name": o.name,
                         "distance_m": round(d, 1),
                         "state": "walking" if o.move else "idle",
+                        "talking_to": self._talking_to(o),
                     }
                 )
         nearby_objects = []
@@ -270,8 +288,11 @@ class World:
             "nearby_agents": nearby_agents,
             "nearby_objects": nearby_objects,
             "places": places,
-            "recent_speech": [],
-            "capabilities": {"actions": list(WEEK1_ACTIONS)},
+            "recent_speech": [
+                {**entry, "age_s": round((self.tick - heard_at) * self.tick_s, 1)}
+                for heard_at, entry in a.heard.recent(self.tick, self._ticks(SPEECH_MEMORY_S))
+            ],
+            "capabilities": {"actions": list(ACTIONS)},
         }
 
     def public_snapshot(self) -> dict[str, Any]:
@@ -301,6 +322,17 @@ class World:
 
     def _eta_int(self, length_m: float) -> int:
         return math.ceil(length_m / self.speed_mps - EPS)
+
+    def _ticks(self, seconds: float) -> int:
+        return round(seconds / self.tick_s)
+
+    def _talking_to(self, a: _Agent) -> str | None:
+        if a.talking_to and self.tick - a.talking_to[1] <= self._ticks(TALKING_TO_S):
+            return a.talking_to[0]
+        return None
+
+    def _is_indoors(self, a: _Agent) -> bool:
+        return a.place is not None and self.city.places[a.place].indoor
 
     def _audience(self, actor: _Agent) -> tuple[str, ...]:
         return tuple(
@@ -332,6 +364,11 @@ class World:
             return self._stop(a)
         if intent.action == "wait":
             return []
+        if intent.action == "look":
+            self._looks.append(a.id)
+            return []
+        if intent.action == "say":
+            return self._say(a, intent.params)
         raise _Reject("INVALID_PARAMS", f"action {intent.action!r} is not available yet")
 
     def _resolve(self, target: str) -> tuple[str, str | None]:
@@ -426,3 +463,84 @@ class World:
             (x1, z1), (x2, z2) = m.points[i - 1], m.points[i]
             a.x, a.z = x1 + (x2 - x1) * t, z1 + (z2 - z1) * t
         return events
+
+    def _say(self, a: _Agent, params: dict[str, Any]) -> list[WorldEvent]:
+        text = params.get("text")
+        if not isinstance(text, str) or not 1 <= len(text) <= SAY_MAX_CHARS:
+            raise _Reject("INVALID_PARAMS", f"say needs 'text' of 1-{SAY_MAX_CHARS} characters")
+        to = params.get("to")
+        reply_to = params.get("reply_to")
+        if to is not None and not isinstance(to, str):
+            raise _Reject("INVALID_PARAMS", "'to' must be an agent id")
+        if reply_to is not None and (not isinstance(reply_to, int) or isinstance(reply_to, bool)):
+            raise _Reject("INVALID_PARAMS", "'reply_to' must be an event seq")
+        if contains_url(text):
+            raise _Reject("MODERATION_BLOCKED", "links are not allowed in speech")
+        window = self._ticks(SAY_WINDOW_S)
+        while a.say_ticks and self.tick - a.say_ticks[0] >= window:
+            a.say_ticks.popleft()
+        if len(a.say_ticks) >= SAYS_PER_WINDOW:
+            raise _Reject("RATE_LIMITED", f"at most {SAYS_PER_WINDOW} says per minute")
+        if to is not None:
+            target = self._agents.get(to)
+            if target is None:
+                raise _Reject("UNKNOWN_TARGET", f"no agent {to!r}")
+            if math.hypot(target.x - a.x, target.z - a.z) > PERCEPTION_RADIUS_M:
+                raise _Reject("OUT_OF_RANGE", f"{target.name} is too far away to address")
+        if reply_to is not None and not a.heard.has_seq(
+            reply_to, self.tick, self._ticks(SPEECH_MEMORY_S)
+        ):
+            raise _Reject("INVALID_PARAMS", "reply_to must be a line you heard in the last minute")
+
+        a.say_ticks.append(self.tick)
+        if to is not None:
+            a.talking_to = (to, self.tick)
+        if self._is_indoors(a):
+            listeners = [o for o in self._agents.values() if o.place == a.place]
+        else:
+            listeners = [
+                o
+                for o in self._agents.values()
+                if math.hypot(o.x - a.x, o.z - a.z) <= HEARING_RADIUS_M
+            ]
+        data: dict[str, Any] = {
+            "name": a.name,
+            "text": {"source": "agent", "text": text},
+            "location": a.place,
+            "x": round(a.x, 3),
+            "z": round(a.z, 3),
+        }
+        if to is not None:
+            data["to"] = to
+        if reply_to is not None:
+            data["reply_to"] = reply_to
+        ev = self._event("said", a.id, a.place, data)
+        personal: dict[str, dict[str, Any]] = {}
+        for o in listeners:
+            d = round(math.hypot(o.x - a.x, o.z - a.z), 1)
+            personal[o.id] = {"distance_m": d}
+            o.heard.add(
+                {
+                    "seq": ev.seq,
+                    "from": {"id": a.id, "name": a.name},
+                    "to": to,
+                    "reply_to": reply_to,
+                    "text": {"source": "agent", "text": text},
+                    "distance_m": d,
+                },
+                self.tick,
+            )
+        audience = tuple(sorted(personal))
+        return [
+            WorldEvent(
+                ev.seq,
+                ev.tick,
+                ev.type,
+                ev.actor_id,
+                ev.location_id,
+                audience,
+                ev.data,
+                ev.public,
+                personal,
+            )
+        ]

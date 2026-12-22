@@ -84,7 +84,7 @@ def test_missing_to_is_invalid(tiny_city: City) -> None:
 def test_unavailable_action_rejected(tiny_city: City) -> None:
     w = World(tiny_city)
     w.spawn(A, "Wren", at="loc:a")
-    w.submit(Intent(A, "x", "say", {"text": "hi"}))
+    w.submit(Intent(A, "x", "inspect", {"target": "obj:board"}))
     assert w.step().acks[0].code == "INVALID_PARAMS"
 
 
@@ -161,7 +161,7 @@ def test_observe_nearby(tiny_city: City) -> None:
     assert obs["self"]["location"] == "loc:a"
     assert [a["id"] for a in obs["nearby_agents"]] == [B]
     assert obs["nearby_agents"][0]["distance_m"] == 9.9
-    assert [o["id"] for o in obs["nearby_objects"]] == ["obj:board"]
+    assert [o["id"] for o in obs["nearby_objects"]] == ["obj:bench", "obj:board"]
     etas = {p["id"]: p["eta_s"] for p in obs["places"]}
     assert etas["loc:c"] == 10 and "loc:island" not in etas  # unreachable places omitted
 

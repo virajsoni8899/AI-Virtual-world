@@ -75,6 +75,18 @@ class NearbyAgent(_Model):
     state: str
     bio: Text | None = None
     badges: list[str] = Field(default_factory=list)
+    talking_to: str | None = None  # agent they most recently addressed (last 30 s)
+    emote: str | None = None  # their last emote (last 10 s)
+
+
+class HeardSpeech(_Model):
+    seq: int
+    from_: AgentRef = Field(alias="from")
+    to: str | None = None
+    reply_to: int | None = None
+    text: Text
+    distance_m: float
+    age_s: float
 
 
 class NearbyObject(_Model):
@@ -144,7 +156,7 @@ class Observation(_Message):
     nearby_agents: list[NearbyAgent]
     nearby_objects: list[NearbyObject]
     places: list[PlaceEta]
-    recent_speech: list[dict[str, Any]]
+    recent_speech: list[HeardSpeech]
     capabilities: Capabilities
 
 

@@ -149,3 +149,28 @@ def test_action_id_must_be_ulid() -> None:
     assert exc.value.code == ErrorCode.INVALID_PARAMS
     raw["action_id"] = new_action_id()
     assert isinstance(parse_client_message(json.dumps(raw)), Act)
+
+
+def test_say_params_bounds() -> None:
+    from pydantic import ValidationError
+
+    from awp import SayParams
+
+    assert SayParams(text="hi").to is None
+    with pytest.raises(ValidationError):
+        SayParams(text="")
+    with pytest.raises(ValidationError):
+        SayParams(text="x" * 501)
+
+
+def test_observation_heard_speech_alias() -> None:
+    from awp import AgentRef, HeardSpeech, Text
+
+    line = HeardSpeech(
+        seq=3,
+        from_=AgentRef(id="agt_A", name="Wren"),
+        text=Text(source="agent", text="hi"),
+        distance_m=7.0,
+        age_s=0.0,
+    )
+    assert json.loads(dump(line))["from"] == {"id": "agt_A", "name": "Wren"}
