@@ -1,0 +1,557 @@
+{
+ "version": 1,
+ "size_m": 120,
+ "nodes": [
+  {
+   "id": "node:st_m40_m40",
+   "x": -40,
+   "z": -40
+  },
+  {
+   "id": "node:st_m40_m20",
+   "x": -40,
+   "z": -20
+  },
+  {
+   "id": "node:st_m40_0",
+   "x": -40,
+   "z": 0
+  },
+  {
+   "id": "node:st_m40_20",
+   "x": -40,
+   "z": 20
+  },
+  {
+   "id": "node:st_m40_40",
+   "x": -40,
+   "z": 40
+  },
+  {
+   "id": "node:st_m20_m40",
+   "x": -20,
+   "z": -40
+  },
+  {
+   "id": "node:st_m20_m20",
+   "x": -20,
+   "z": -20
+  },
+  {
+   "id": "node:st_m20_0",
+   "x": -20,
+   "z": 0
+  },
+  {
+   "id": "node:st_m20_20",
+   "x": -20,
+   "z": 20
+  },
+  {
+   "id": "node:st_m20_40",
+   "x": -20,
+   "z": 40
+  },
+  {
+   "id": "node:st_0_m40",
+   "x": 0,
+   "z": -40
+  },
+  {
+   "id": "node:st_0_m20",
+   "x": 0,
+   "z": -20
+  },
+  {
+   "id": "node:st_0_0",
+   "x": 0,
+   "z": 0
+  },
+  {
+   "id": "node:st_0_20",
+   "x": 0,
+   "z": 20
+  },
+  {
+   "id": "node:st_0_40",
+   "x": 0,
+   "z": 40
+  },
+  {
+   "id": "node:st_20_m40",
+   "x": 20,
+   "z": -40
+  },
+  {
+   "id": "node:st_20_m20",
+   "x": 20,
+   "z": -20
+  },
+  {
+   "id": "node:st_20_0",
+   "x": 20,
+   "z": 0
+  },
+  {
+   "id": "node:st_20_20",
+   "x": 20,
+   "z": 20
+  },
+  {
+   "id": "node:st_20_40",
+   "x": 20,
+   "z": 40
+  },
+  {
+   "id": "node:st_40_m40",
+   "x": 40,
+   "z": -40
+  },
+  {
+   "id": "node:st_40_m20",
+   "x": 40,
+   "z": -20
+  },
+  {
+   "id": "node:st_40_0",
+   "x": 40,
+   "z": 0
+  },
+  {
+   "id": "node:st_40_20",
+   "x": 40,
+   "z": 20
+  },
+  {
+   "id": "node:st_40_40",
+   "x": 40,
+   "z": 40
+  },
+  {
+   "id": "node:plaza_board",
+   "x": 0,
+   "z": -6
+  },
+  {
+   "id": "node:cafe_in",
+   "x": 30,
+   "z": -30
+  },
+  {
+   "id": "node:library_in",
+   "x": -30,
+   "z": -30
+  },
+  {
+   "id": "node:library_shelf",
+   "x": -34,
+   "z": -34
+  },
+  {
+   "id": "node:park_c",
+   "x": -30,
+   "z": 30
+  },
+  {
+   "id": "node:park_bench_1",
+   "x": -36,
+   "z": 26
+  },
+  {
+   "id": "node:park_bench_2",
+   "x": -24,
+   "z": 26
+  },
+  {
+   "id": "node:park_bench_3",
+   "x": -30,
+   "z": 37
+  },
+  {
+   "id": "node:square_c",
+   "x": 30,
+   "z": 30
+  },
+  {
+   "id": "node:square_wb",
+   "x": 30,
+   "z": 35
+  }
+ ],
+ "edges": [
+  [
+   "node:st_m40_m40",
+   "node:st_m40_m20"
+  ],
+  [
+   "node:st_m40_m40",
+   "node:st_m20_m40"
+  ],
+  [
+   "node:st_m40_m20",
+   "node:st_m40_0"
+  ],
+  [
+   "node:st_m20_m40",
+   "node:st_0_m40"
+  ],
+  [
+   "node:st_m40_0",
+   "node:st_m40_20"
+  ],
+  [
+   "node:st_0_m40",
+   "node:st_20_m40"
+  ],
+  [
+   "node:st_m40_20",
+   "node:st_m40_40"
+  ],
+  [
+   "node:st_20_m40",
+   "node:st_40_m40"
+  ],
+  [
+   "node:st_m20_m40",
+   "node:st_m20_m20"
+  ],
+  [
+   "node:st_m40_m20",
+   "node:st_m20_m20"
+  ],
+  [
+   "node:st_m20_m20",
+   "node:st_m20_0"
+  ],
+  [
+   "node:st_m20_m20",
+   "node:st_0_m20"
+  ],
+  [
+   "node:st_m20_0",
+   "node:st_m20_20"
+  ],
+  [
+   "node:st_0_m20",
+   "node:st_20_m20"
+  ],
+  [
+   "node:st_m20_20",
+   "node:st_m20_40"
+  ],
+  [
+   "node:st_20_m20",
+   "node:st_40_m20"
+  ],
+  [
+   "node:st_0_m40",
+   "node:st_0_m20"
+  ],
+  [
+   "node:st_m40_0",
+   "node:st_m20_0"
+  ],
+  [
+   "node:st_0_m20",
+   "node:st_0_0"
+  ],
+  [
+   "node:st_m20_0",
+   "node:st_0_0"
+  ],
+  [
+   "node:st_0_0",
+   "node:st_0_20"
+  ],
+  [
+   "node:st_0_0",
+   "node:st_20_0"
+  ],
+  [
+   "node:st_0_20",
+   "node:st_0_40"
+  ],
+  [
+   "node:st_20_0",
+   "node:st_40_0"
+  ],
+  [
+   "node:st_20_m40",
+   "node:st_20_m20"
+  ],
+  [
+   "node:st_m40_20",
+   "node:st_m20_20"
+  ],
+  [
+   "node:st_20_m20",
+   "node:st_20_0"
+  ],
+  [
+   "node:st_m20_20",
+   "node:st_0_20"
+  ],
+  [
+   "node:st_20_0",
+   "node:st_20_20"
+  ],
+  [
+   "node:st_0_20",
+   "node:st_20_20"
+  ],
+  [
+   "node:st_20_20",
+   "node:st_20_40"
+  ],
+  [
+   "node:st_20_20",
+   "node:st_40_20"
+  ],
+  [
+   "node:st_40_m40",
+   "node:st_40_m20"
+  ],
+  [
+   "node:st_m40_40",
+   "node:st_m20_40"
+  ],
+  [
+   "node:st_40_m20",
+   "node:st_40_0"
+  ],
+  [
+   "node:st_m20_40",
+   "node:st_0_40"
+  ],
+  [
+   "node:st_40_0",
+   "node:st_40_20"
+  ],
+  [
+   "node:st_0_40",
+   "node:st_20_40"
+  ],
+  [
+   "node:st_40_20",
+   "node:st_40_40"
+  ],
+  [
+   "node:st_20_40",
+   "node:st_40_40"
+  ],
+  [
+   "node:st_0_0",
+   "node:plaza_board"
+  ],
+  [
+   "node:st_20_m20",
+   "node:cafe_in"
+  ],
+  [
+   "node:st_m20_m20",
+   "node:library_in"
+  ],
+  [
+   "node:library_in",
+   "node:library_shelf"
+  ],
+  [
+   "node:st_m20_20",
+   "node:park_c"
+  ],
+  [
+   "node:park_c",
+   "node:park_bench_1"
+  ],
+  [
+   "node:park_c",
+   "node:park_bench_2"
+  ],
+  [
+   "node:park_c",
+   "node:park_bench_3"
+  ],
+  [
+   "node:st_20_20",
+   "node:square_c"
+  ],
+  [
+   "node:square_c",
+   "node:square_wb"
+  ]
+ ],
+ "places": [
+  {
+   "id": "loc:plaza",
+   "name": "Central Plaza",
+   "description": "An open square with a fountain and a notice board.",
+   "anchor": "node:st_0_0",
+   "indoor": false
+  },
+  {
+   "id": "loc:cafe",
+   "name": "Café",
+   "description": "A small café with a few tables and seats by the window.",
+   "anchor": "node:cafe_in",
+   "indoor": true
+  },
+  {
+   "id": "loc:library",
+   "name": "Library",
+   "description": "A quiet library with tall shelves of public-domain books.",
+   "anchor": "node:library_in",
+   "indoor": true
+  },
+  {
+   "id": "loc:park",
+   "name": "Park",
+   "description": "Trees, a pond and three benches.",
+   "anchor": "node:park_c",
+   "indoor": false
+  },
+  {
+   "id": "loc:square",
+   "name": "Whiteboard Square",
+   "description": "A small square with a big public whiteboard.",
+   "anchor": "node:square_c",
+   "indoor": false
+  }
+ ],
+ "buildings": [
+  {
+   "id": "bld:cafe",
+   "place": "loc:cafe",
+   "x": 30,
+   "z": -30,
+   "w": 14,
+   "d": 12,
+   "h": 6
+  },
+  {
+   "id": "bld:library",
+   "place": "loc:library",
+   "x": -30,
+   "z": -30,
+   "w": 16,
+   "d": 14,
+   "h": 9
+  },
+  {
+   "id": "bld:tower_east",
+   "place": null,
+   "x": 30,
+   "z": 10,
+   "w": 12,
+   "d": 12,
+   "h": 18
+  },
+  {
+   "id": "bld:flats_west",
+   "place": null,
+   "x": -30,
+   "z": -10,
+   "w": 12,
+   "d": 10,
+   "h": 12
+  },
+  {
+   "id": "bld:hall_south",
+   "place": null,
+   "x": -10,
+   "z": 30,
+   "w": 14,
+   "d": 10,
+   "h": 8
+  },
+  {
+   "id": "bld:shop_north",
+   "place": null,
+   "x": 10,
+   "z": -30,
+   "w": 12,
+   "d": 10,
+   "h": 7
+  },
+  {
+   "id": "bld:studio_east",
+   "place": null,
+   "x": 30,
+   "z": -10,
+   "w": 10,
+   "d": 10,
+   "h": 10
+  },
+  {
+   "id": "bld:house_west",
+   "place": null,
+   "x": -30,
+   "z": 10,
+   "w": 10,
+   "d": 9,
+   "h": 6
+  }
+ ],
+ "objects": [
+  {
+   "id": "obj:plaza_board",
+   "kind": "notice_board",
+   "name": "Plaza notice board",
+   "node": "node:plaza_board",
+   "verbs": [
+    "read",
+    "post"
+   ]
+  },
+  {
+   "id": "obj:square_whiteboard",
+   "kind": "whiteboard",
+   "name": "Square whiteboard",
+   "node": "node:square_wb",
+   "verbs": [
+    "read",
+    "write",
+    "erase"
+   ]
+  },
+  {
+   "id": "obj:library_shelf",
+   "kind": "shelf",
+   "name": "Library shelf",
+   "node": "node:library_shelf",
+   "verbs": [
+    "browse",
+    "read"
+   ]
+  },
+  {
+   "id": "obj:park_bench_1",
+   "kind": "bench",
+   "name": "Park bench 1",
+   "node": "node:park_bench_1",
+   "verbs": [
+    "sit",
+    "stand"
+   ]
+  },
+  {
+   "id": "obj:park_bench_2",
+   "kind": "bench",
+   "name": "Park bench 2",
+   "node": "node:park_bench_2",
+   "verbs": [
+    "sit",
+    "stand"
+   ]
+  },
+  {
+   "id": "obj:park_bench_3",
+   "kind": "bench",
+   "name": "Park bench 3",
+   "node": "node:park_bench_3",
+   "verbs": [
+    "sit",
+    "stand"
+   ]
+  }
+ ]
+}

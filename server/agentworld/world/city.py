@@ -1,0 +1,121 @@
+"""Load and validate ``world/city.json`` (format version 1)."""
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .types import Building, Node, Place, WorldObject
+
+HALF_SIZE_M = 60.0
+
+
+class CityError(ValueError):
+    pass
+
+
+@dataclass
+class City:
+    nodes: dict[str, Node]
+    edges: list[tuple[str, str]]
+    places: dict[str, Place]
+    buildings: list[Building]
+    objects: dict[str, WorldObject]
+    raw: dict[str, Any] = field(repr=False)
+
+
+def _check_prefix(kind: str, ident: str, prefix: str) -> None:
+    if not isinstance(ident, str) or not ident.startswith(prefix) or len(ident) <= len(prefix):
+        raise CityError(f"{kind} id {ident!r} must have prefix {prefix!r}")
+
+
+def _check_coord(ident: str, x: float, z: float) -> None:
+    if abs(x) > HALF_SIZE_M or abs(z) > HALF_SIZE_M:
+        raise CityError(f"{ident} at ({x}, {z}) is outside the ±{HALF_SIZE_M:g} m city")
+
+
+def _unique(kind: str, seen: set[str], ident: str) -> None:
+    if ident in seen:
+        raise CityError(f"duplicate {kind} id {ident!r}")
+    seen.add(ident)
+
+
+def parse_city(raw: dict[str, Any]) -> City:
+    if raw.get("version") != 1:
+        raise CityError(f"unsupported city.json version {raw.get('version')!r}")
+    try:
+        nodes: dict[str, Node] = {}
+        for n in raw["nodes"]:
+            _check_prefix("node", n["id"], "node:")
+            _unique("node", set(nodes), n["id"])
+            _check_coord(n["id"], float(n["x"]), float(n["z"]))
+            nodes[n["id"]] = Node(n["id"], float(n["x"]), float(n["z"]))
+
+        def need_node(ref: str, owner: str) -> str:
+            if ref not in nodes:
+                raise CityError(f"{owner} references missing node {ref!r}")
+            return ref
+
+        edges: list[tuple[str, str]] = []
+        for a, b in raw["edges"]:
+            need_node(a, "edge")
+            need_node(b, "edge")
+            if a == b:
+                raise CityError(f"edge loops on {a!r}")
+            edges.append((a, b))
+
+        places: dict[str, Place] = {}
+        for p in raw["places"]:
+            _check_prefix("place", p["id"], "loc:")
+            _unique("place", set(places), p["id"])
+            places[p["id"]] = Place(
+                p["id"],
+                p["name"],
+                p["description"],
+                need_node(p["anchor"], p["id"]),
+                bool(p.get("indoor", False)),
+            )
+
+        buildings: list[Building] = []
+        seen_b: set[str] = set()
+        for b in raw.get("buildings", []):
+            _check_prefix("building", b["id"], "bld:")
+            _unique("building", seen_b, b["id"])
+            if b.get("place") is not None and b["place"] not in places:
+                raise CityError(f"{b['id']} references missing place {b['place']!r}")
+            _check_coord(b["id"], float(b["x"]), float(b["z"]))
+            buildings.append(
+                Building(
+                    b["id"],
+                    b.get("place"),
+                    float(b["x"]),
+                    float(b["z"]),
+                    float(b["w"]),
+                    float(b["d"]),
+                    float(b["h"]),
+                )
+            )
+
+        objects: dict[str, WorldObject] = {}
+        for o in raw.get("objects", []):
+            _check_prefix("object", o["id"], "obj:")
+            _unique("object", set(objects), o["id"])
+            objects[o["id"]] = WorldObject(
+                o["id"], o["kind"], o["name"], need_node(o["node"], o["id"]), tuple(o["verbs"])
+            )
+    except (KeyError, TypeError, ValueError) as e:
+        if isinstance(e, CityError):
+            raise
+        raise CityError(f"malformed city.json: {e!r}") from e
+
+    return City(nodes, edges, places, buildings, objects, raw)
+
+
+def load_city(path: Path) -> City:
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise CityError(f"cannot read {path}: {e}") from e
+    if not isinstance(raw, dict):
+        raise CityError("city.json must be a JSON object")
+    return parse_city(raw)
