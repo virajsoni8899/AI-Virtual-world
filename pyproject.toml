@@ -10,11 +10,12 @@ license = "Apache-2.0"
 package = false
 
 [tool.uv.workspace]
-members = ["packages/protocol", "server"]
+members = ["packages/protocol", "server", "sdk/python"]
 
 [tool.uv.sources]
 awp-protocol = { workspace = true }
 agentworld-server = { workspace = true }
+agentworld = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -51,7 +52,7 @@ strict = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["packages/protocol/tests", "server/tests"]
+testpaths = ["packages/protocol/tests", "server/tests", "sdk/python/tests"]
 markers = ["pg: needs a PostgreSQL database (AW_TEST_DATABASE_URL)"]
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 timeout = 30

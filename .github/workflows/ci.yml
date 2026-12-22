@@ -27,7 +27,7 @@ jobs:
       - run: uv sync --all-packages
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy packages/protocol/src server/agentworld_server
+      - run: uv run mypy packages/protocol/src server/agentworld_server sdk/python/src
       - name: Schema diff check
         run: uv run python packages/protocol/scripts/export_schemas.py --check
       - run: uv run pytest

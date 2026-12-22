@@ -9,6 +9,7 @@ resolution-markers = [
 [manifest]
 members = [
     "agent-world",
+    "agentworld",
     "agentworld-server",
     "awp-protocol",
 ]
@@ -41,6 +42,21 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "ruff", specifier = ">=0.8" },
+    { name = "websockets", specifier = ">=14" },
+]
+
+[[package]]
+name = "agentworld"
+version = "0.1.0"
+source = { editable = "sdk/python" }
+dependencies = [
+    { name = "awp-protocol" },
+    { name = "websockets" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "awp-protocol", editable = "packages/protocol" },
     { name = "websockets", specifier = ">=14" },
 ]
 
