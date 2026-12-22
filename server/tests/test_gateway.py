@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
-from agentworld.app import create_app
-from agentworld.settings import Settings
+from agentworld_server.app import create_app
+from agentworld_server.settings import Settings
 from awp import new_action_id
 
 Msg = dict[str, Any]

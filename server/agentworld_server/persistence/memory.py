@@ -1,4 +1,4 @@
-from agentworld.world.sim import TickResult, WorldEvent
+from agentworld_server.world.sim import TickResult, WorldEvent
 from awp import new_agent_id
 
 from .store import DEV_OWNER_ID

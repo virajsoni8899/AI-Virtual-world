@@ -1,10 +1,10 @@
 import asyncio
 import json
 
-from agentworld.gateway.hub import Hub
-from agentworld.persistence.memory import MemoryStore
-from agentworld.world.city import City
-from agentworld.world.sim import Intent, TickResult, World
+from agentworld_server.gateway.hub import Hub
+from agentworld_server.persistence.memory import MemoryStore
+from agentworld_server.world.city import City
+from agentworld_server.world.sim import Intent, TickResult, World
 
 A = "agt_A"
 

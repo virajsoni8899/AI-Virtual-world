@@ -3,10 +3,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agentworld.app import create_app
-from agentworld.gateway.auth import resolve_dev_token
-from agentworld.persistence.memory import MemoryStore
-from agentworld.settings import Settings
+from agentworld_server.app import create_app
+from agentworld_server.gateway.auth import resolve_dev_token
+from agentworld_server.persistence.memory import MemoryStore
+from agentworld_server.settings import Settings
 
 
 def test_settings_default_to_prod(monkeypatch: pytest.MonkeyPatch) -> None:

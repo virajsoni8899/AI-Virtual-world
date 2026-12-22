@@ -4,8 +4,8 @@ import os
 from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from agentworld.persistence.pg import _async_url
-from agentworld.persistence.tables import metadata
+from agentworld_server.persistence.pg import _async_url
+from agentworld_server.persistence.tables import metadata
 
 target_metadata = metadata
 

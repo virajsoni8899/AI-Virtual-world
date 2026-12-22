@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from agentworld.world.sim import TickResult
+from agentworld_server.world.sim import TickResult
 
 DEV_OWNER_ID = "own_dev"
 # Action ids older than this are not reloaded for duplicate detection after a restart.

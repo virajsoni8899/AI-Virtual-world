@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from agentworld.world.sim import TickResult
+from agentworld_server.world.sim import TickResult
 from awp import new_agent_id
 
 from .store import DEDUPE_WINDOW_HOURS, DEV_OWNER_ID

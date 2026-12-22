@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from sqlalchemy import insert, select, update
 
-from agentworld.persistence.pg import PgStore
-from agentworld.persistence.tables import actions, agents, events, owners
-from agentworld.world.sim import AckResult, Intent, TickResult, WorldEvent
+from agentworld_server.persistence.pg import PgStore
+from agentworld_server.persistence.tables import actions, agents, events, owners
+from agentworld_server.world.sim import AckResult, Intent, TickResult, WorldEvent
 
 DB_URL = os.environ.get("AW_TEST_DATABASE_URL")
 SERVER_DIR = Path(__file__).resolve().parents[1]

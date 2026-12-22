@@ -1,5 +1,5 @@
-from agentworld.world.city import City
-from agentworld.world.graph import WalkGraph
+from agentworld_server.world.city import City
+from agentworld_server.world.graph import WalkGraph
 
 
 def test_shortest_path(tiny_city: City) -> None:

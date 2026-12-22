@@ -11,8 +11,8 @@ from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from agentworld.persistence.store import Store
-from agentworld.world.sim import TickResult, World, WorldEvent
+from agentworld_server.persistence.store import Store
+from agentworld_server.world.sim import TickResult, World, WorldEvent
 from awp import Ack, Bye, ErrorCode, Event, Observation, dump
 
 from .outbox import Connection, Outbox

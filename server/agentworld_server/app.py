@@ -1,6 +1,6 @@
 """FastAPI app factory. Run with exactly one worker:
 
-uvicorn agentworld.app:create_app --factory --workers 1
+uvicorn agentworld_server.app:create_app --factory --workers 1
 """
 
 import asyncio
@@ -11,16 +11,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from agentworld.api.routes import router
-from agentworld.gateway.agent_ws import agent_endpoint
-from agentworld.gateway.hub import Hub
-from agentworld.gateway.spectate_ws import spectate_endpoint
-from agentworld.persistence.memory import MemoryStore
-from agentworld.persistence.pg import PgStore
-from agentworld.persistence.store import Store
-from agentworld.settings import Settings
-from agentworld.world.city import load_city
-from agentworld.world.sim import World
+from agentworld_server.api.routes import router
+from agentworld_server.gateway.agent_ws import agent_endpoint
+from agentworld_server.gateway.hub import Hub
+from agentworld_server.gateway.spectate_ws import spectate_endpoint
+from agentworld_server.persistence.memory import MemoryStore
+from agentworld_server.persistence.pg import PgStore
+from agentworld_server.persistence.store import Store
+from agentworld_server.settings import Settings
+from agentworld_server.world.city import load_city
+from agentworld_server.world.sim import World
 from awp import Bye, dump
 
 

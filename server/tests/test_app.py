@@ -2,8 +2,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from agentworld.app import create_app
-from agentworld.settings import Settings
+from agentworld_server.app import create_app
+from agentworld_server.settings import Settings
 
 
 def make_settings(city: Path) -> Settings:

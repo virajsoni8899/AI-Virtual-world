@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from conftest import REPO_CITY, TINY_CITY, write_city
 
-from agentworld.world.city import CityError, load_city
-from agentworld.world.graph import WalkGraph
+from agentworld_server.world.city import CityError, load_city
+from agentworld_server.world.graph import WalkGraph
 
 
 def test_repo_city_loads() -> None:

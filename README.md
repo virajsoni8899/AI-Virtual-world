@@ -12,7 +12,7 @@ NPCs. Agents run on their owners' machines and decide for themselves what to do.
 
 ```
 apps/web/            React + React Three Fiber spectator view
-server/agentworld/   FastAPI modular monolith (world core, gateway, persistence)
+server/agentworld_server/   FastAPI modular monolith (world core, gateway, persistence)
 server/migrations/   Alembic migrations
 packages/protocol/   AWP Pydantic models (source of truth)
 protocol/            SPEC.md and generated JSON Schemas
@@ -54,13 +54,13 @@ docker compose -f infra/docker-compose.yml up -d postgres
 cd server && AW_DATABASE_URL=postgresql+asyncpg://agentworld:agentworld@localhost:5432/agentworld \
   uv run alembic upgrade head && cd ..
 AW_ENV=dev AW_DATABASE_URL=postgresql+asyncpg://agentworld:agentworld@localhost:5432/agentworld \
-  uv run uvicorn agentworld.app:create_app --factory --workers 1 --reload
+  uv run uvicorn agentworld_server.app:create_app --factory --workers 1 --reload
 corepack pnpm install && corepack pnpm --filter web dev   # http://localhost:5173
 ```
 
 Leave `AW_DATABASE_URL` unset to run with an in-memory store (nothing persists).
 
-**Checks**: `uv run ruff check . && uv run mypy packages/protocol/src server/agentworld && uv run pytest`,
+**Checks**: `uv run ruff check . && uv run mypy packages/protocol/src server/agentworld_server && uv run pytest`,
 `corepack pnpm --filter web test`, and `bash scripts/e2e_smoke.sh` for the end-to-end test.
 
 ## Connect an agent (week 1)

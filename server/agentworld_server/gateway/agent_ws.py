@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 from fastapi import WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from agentworld.settings import Settings
-from agentworld.world.sim import Intent
+from agentworld_server.settings import Settings
+from agentworld_server.world.sim import Intent
 from awp import (
     PROTOCOL_VERSION,
     Ack,

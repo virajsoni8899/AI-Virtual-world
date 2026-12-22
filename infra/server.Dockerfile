@@ -31,4 +31,4 @@ ENV PATH="/repo/.venv/bin:$PATH" \
 WORKDIR /repo/server
 EXPOSE 8000
 # --ws-max-size refuses huge frames at the transport; AWP's own limit (8 KB) is checked after.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn agentworld.app:create_app --factory --host 0.0.0.0 --port 8000 --workers 1 --ws-max-size 65536"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn agentworld_server.app:create_app --factory --host 0.0.0.0 --port 8000 --workers 1 --ws-max-size 65536"]

@@ -1,8 +1,8 @@
 import subprocess
 import sys
 
-from agentworld.world.city import City
-from agentworld.world.sim import Intent, TickResult, World, WorldEvent
+from agentworld_server.world.city import City
+from agentworld_server.world.sim import Intent, TickResult, World, WorldEvent
 
 A = "agt_A"
 B = "agt_B"
@@ -187,7 +187,8 @@ def test_public_snapshot(tiny_city: City) -> None:
 
 def test_world_core_is_pure() -> None:
     code = (
-        "import sys, agentworld.world.sim, agentworld.world.city, agentworld.world.graph;"
+        "import sys, agentworld_server.world.sim, agentworld_server.world.city;"
+        "import agentworld_server.world.graph;"
         "bad=[m for m in ('fastapi','sqlalchemy','asyncio','starlette') if m in sys.modules];"
         "print(','.join(bad))"
     )

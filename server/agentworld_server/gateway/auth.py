@@ -1,7 +1,7 @@
 import re
 
-from agentworld.persistence.store import Store
-from agentworld.settings import Settings
+from agentworld_server.persistence.store import Store
+from agentworld_server.settings import Settings
 
 DEV_TOKEN = re.compile(r"^dev:([A-Za-z0-9_-]{2,24})$")
 

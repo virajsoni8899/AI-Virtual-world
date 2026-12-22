@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from agentworld.world.city import City, load_city
+from agentworld_server.world.city import City, load_city
 
 REPO = Path(__file__).resolve().parents[2]
 REPO_CITY = REPO / "world" / "city.json"
