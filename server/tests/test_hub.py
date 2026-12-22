@@ -126,3 +126,49 @@ async def test_delivered_and_persisted_timestamps_match(tiny_city: City) -> None
     joined = [m for m in spec.sent if m.get("event") == "agent_joined"][0]
     assert result.at is not None
     assert joined["at"].replace("Z", "+00:00") == result.at.isoformat()
+
+
+B = "agt_B"
+
+
+async def _two_agents(tiny_city: City) -> tuple[Hub, FakeConn, FakeConn, FakeConn]:
+    hub = Hub(World(tiny_city), MemoryStore(), tick_s=0.1)
+    a, b, spec = FakeConn(), FakeConn(), FakeConn()
+    hub.attach_agent(A, a)
+    hub.attach_agent(B, b)
+    hub.attach_spectator(spec)
+    hub.world.spawn(A, "Wren", at="loc:a")
+    hub.world.spawn(B, "Ilex", at="loc:b")
+    return hub, a, b, spec
+
+
+async def test_said_carries_distance_for_listener_only(tiny_city: City) -> None:
+    hub, a, b, spec = await _two_agents(tiny_city)
+    hub.world.submit(Intent(A, "01JFB7Q2K8M3X9Z4C6V1N0P5RT", "say", {"text": "hello"}))
+    await hub.tick_once()
+    await settle()
+    heard = [m for m in b.sent if m.get("event") == "said"][0]
+    assert heard["data"]["distance_m"] == 7.0
+    seen = [m for m in spec.sent if m.get("event") == "said"][0]
+    assert "distance_m" not in seen["data"]
+
+
+async def test_look_sends_observation(tiny_city: City) -> None:
+    hub, a, _, _ = await _two_agents(tiny_city)
+    hub.world.submit(Intent(A, "01JFB7Q2K8M3X9Z4C6V1N0P5RT", "look", {}))
+    await hub.tick_once()
+    await settle()
+    assert [m["type"] for m in a.sent if m["type"] in ("ack", "observation")] == [
+        "ack",
+        "observation",
+    ]
+
+
+async def test_addressee_gets_fresh_observation(tiny_city: City) -> None:
+    hub, _, b, _ = await _two_agents(tiny_city)
+    hub.world.submit(Intent(A, "01JFB7Q2K8M3X9Z4C6V1N0P5RT", "say", {"text": "hi", "to": B}))
+    await hub.tick_once()
+    await settle()
+    obs = [m for m in b.sent if m["type"] == "observation"]
+    assert len(obs) == 1
+    assert obs[0]["recent_speech"][-1]["text"]["text"] == "hi"

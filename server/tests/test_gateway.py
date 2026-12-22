@@ -277,3 +277,24 @@ def test_deep_nesting_before_hello_is_refused_cleanly(client: TestClient) -> Non
     with client.websocket_connect("/v1/awp") as ws:
         ws.send_text("[" * 4000)
         assert ws.receive_json()["code"] == "AUTH_INVALID"
+
+
+def test_say_over_websocket(client: TestClient) -> None:
+    with client.websocket_connect("/v1/awp") as a, client.websocket_connect("/v1/awp") as b:
+        join(a, "wren")
+        welcome_b = join(b, "ilex")
+        b_id = welcome_b["agent"]["id"]
+        a.send_json(
+            {
+                "v": "0.1",
+                "type": "act",
+                "action_id": new_action_id(),
+                "action": "say",
+                "params": {"text": "hello ilex", "to": b_id},
+            }
+        )
+        assert read_until(a, lambda m: m["type"] == "ack")["status"] == "accepted"
+        heard = read_until(b, is_event("said"))
+        assert heard["data"]["to"] == b_id
+        assert heard["data"]["text"]["text"] == "hello ilex"
+        assert heard["data"]["distance_m"] == 0.0

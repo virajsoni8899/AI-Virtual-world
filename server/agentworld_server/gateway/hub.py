@@ -10,6 +10,7 @@ import logging
 from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 
 from agentworld_server.persistence.store import Store
 from agentworld_server.world.sim import TickResult, World, WorldEvent
@@ -22,8 +23,9 @@ log = logging.getLogger(__name__)
 DEFAULT_MAX_UNSAVED = 3000  # 5 minutes of ticks at 10 Hz
 
 
-def event_message(ev: WorldEvent, at: datetime) -> str:
-    return dump(Event(seq=ev.seq, at=at, event=ev.type, data=ev.data))
+def event_message(ev: WorldEvent, at: datetime, extra: dict[str, Any] | None = None) -> str:
+    data = ev.data if not extra else {**ev.data, **extra}
+    return dump(Event(seq=ev.seq, at=at, event=ev.type, data=data))
 
 
 class Hub:
@@ -163,16 +165,24 @@ class Hub:
                     message=ack.message,
                 )
                 box.send(dump(msg))
+        refresh: list[str] = []  # agents owed a fresh observation after this tick's events
         for ev in result.events:
             text = event_message(ev, at)
             for agent_id in ev.audience:
                 box = self._agents.get(agent_id)
-                if box is not None:
-                    box.send(text)
+                if box is None:
+                    continue
+                extra = ev.personal.get(agent_id)
+                box.send(text if not extra else event_message(ev, at, extra))
             if ev.public:
                 for spec in list(self._spectators):
                     spec.send(text)
             if ev.type == "arrived" and ev.actor_id is not None:
-                box = self._agents.get(ev.actor_id)
-                if box is not None:
-                    box.send(self.observation(ev.actor_id))
+                refresh.append(ev.actor_id)
+            if ev.type == "said" and isinstance(ev.data.get("to"), str):
+                refresh.append(ev.data["to"])
+        refresh.extend(result.looks)
+        for agent_id in dict.fromkeys(refresh):  # once per agent, in order
+            box = self._agents.get(agent_id)
+            if box is not None and self.world.has_agent(agent_id):
+                box.send(self.observation(agent_id))
