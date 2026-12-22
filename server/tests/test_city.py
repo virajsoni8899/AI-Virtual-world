@@ -2,7 +2,7 @@ import copy
 from pathlib import Path
 
 import pytest
-from conftest import REPO_CITY, TINY_CITY, write_city
+from tiny_city import REPO_CITY, TINY_CITY, write_city
 
 from agentworld_server.world.city import CityError, load_city
 from agentworld_server.world.graph import WalkGraph
