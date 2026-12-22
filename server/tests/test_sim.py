@@ -193,3 +193,13 @@ def test_world_core_is_pure() -> None:
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == ""
+
+
+def test_events_name_their_agent(tiny_city: City) -> None:
+    w = World(tiny_city)
+    joined = w.spawn(A, "Wren", at="loc:a")
+    w.submit(Intent(A, "m", "move", {"to": "loc:c"}))
+    rs = run(w, 101)
+    evs = joined + [e for r in rs for e in r.events]
+    assert {e.type for e in evs} == {"agent_joined", "move_started", "arrived"}
+    assert all(e.data["agent"] == A for e in evs)

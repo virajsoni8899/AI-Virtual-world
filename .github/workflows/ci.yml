@@ -31,3 +31,19 @@ jobs:
       - name: Schema diff check
         run: uv run python packages/protocol/scripts/export_schemas.py --check
       - run: uv run pytest
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Protocol types up to date
+        run: pnpm --filter web check-types
+      - run: pnpm --filter web lint
+      - run: pnpm --filter web typecheck
+      - run: pnpm --filter web test
+      - run: pnpm --filter web build

@@ -1,0 +1,204 @@
+import { create } from "zustand";
+
+export type Pt = [number, number];
+
+export interface AgentView {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  place: string | null;
+  activity: "idle" | "walking";
+  path: Pt[];
+  startedAt: number; // ms, client clock
+  etaS: number;
+}
+
+export interface CityMap {
+  version: number;
+  size_m: number;
+  nodes: { id: string; x: number; z: number }[];
+  edges: [string, string][];
+  places: { id: string; name: string; description: string; anchor: string; indoor: boolean }[];
+  buildings: { id: string; place: string | null; x: number; z: number; w: number; d: number; h: number }[];
+  objects: { id: string; kind: string; name: string; node: string; verbs: string[] }[];
+}
+
+export interface FeedItem {
+  seq: number;
+  text: string;
+}
+
+export interface WireEvent {
+  type: string;
+  seq: number;
+  at: string;
+  event: string;
+  data: Record<string, unknown>;
+}
+
+export interface WireSnapshot {
+  type: string;
+  seq: number;
+  agents: {
+    id: string;
+    name: string;
+    x: number;
+    z: number;
+    place: string | null;
+    activity: string;
+    path?: Pt[];
+    eta_s?: number;
+    elapsed_s?: number;
+  }[];
+}
+
+interface WorldState {
+  map: CityMap | null;
+  connected: boolean;
+  seq: number;
+  agents: Record<string, AgentView>;
+  feed: FeedItem[];
+  reset: () => void;
+  setMap: (map: CityMap) => void;
+  setConnected: (connected: boolean) => void;
+  applySnapshot: (s: WireSnapshot, nowMs?: number) => void;
+  applyEvent: (e: WireEvent, nowMs?: number) => void;
+}
+
+const FEED_MAX = 30;
+
+function lengths(path: Pt[]): number[] {
+  const cum = [0];
+  for (let i = 1; i < path.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  }
+  return cum;
+}
+
+/** Where an agent is drawn at `nowMs`, interpolated along its path by elapsed time. */
+export function positionAt(a: AgentView, nowMs: number): { x: number; z: number } {
+  if (a.activity !== "walking" || a.path.length < 2 || a.etaS <= 0) return { x: a.x, z: a.z };
+  const frac = Math.min(1, Math.max(0, (nowMs - a.startedAt) / (a.etaS * 1000)));
+  const cum = lengths(a.path);
+  const dist = frac * cum[cum.length - 1];
+  let i = 1;
+  while (i < cum.length - 1 && cum[i] < dist) i++;
+  const seg = cum[i] - cum[i - 1];
+  const t = seg <= 0 ? 0 : (dist - cum[i - 1]) / seg;
+  const [x1, z1] = a.path[i - 1];
+  const [x2, z2] = a.path[i];
+  return { x: x1 + (x2 - x1) * t, z: z1 + (z2 - z1) * t };
+}
+
+function placeName(map: CityMap | null, id: unknown): string {
+  if (typeof id !== "string") return "somewhere";
+  return map?.places.find((p) => p.id === id)?.name ?? id;
+}
+
+function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap | null): string | null {
+  const who = agents[String(e.data.agent)]?.name ?? String(e.data.name ?? e.data.agent);
+  switch (e.event) {
+    case "agent_joined":
+      return `${who} joined the city`;
+    case "move_started":
+      return `${who} is walking to ${placeName(map, e.data.to)}`;
+    case "arrived":
+      return e.data.place ? `${who} arrived at ${placeName(map, e.data.place)}` : `${who} stopped walking`;
+    case "stopped":
+      return `${who} stopped`;
+    default:
+      return null;
+  }
+}
+
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+export const useWorld = create<WorldState>((set, get) => ({
+  map: null,
+  connected: false,
+  seq: 0,
+  agents: {},
+  feed: [],
+
+  reset: () => set({ map: null, connected: false, seq: 0, agents: {}, feed: [] }),
+  setMap: (map) => set({ map }),
+  setConnected: (connected) => set({ connected }),
+
+  applySnapshot: (s, nowMs = now()) => {
+    const agents: Record<string, AgentView> = {};
+    for (const a of s.agents) {
+      const walking = a.activity === "walking" && !!a.path && a.path.length > 1;
+      agents[a.id] = {
+        id: a.id,
+        name: a.name,
+        x: a.x,
+        z: a.z,
+        place: a.place,
+        activity: walking ? "walking" : "idle",
+        path: walking ? a.path! : [],
+        startedAt: nowMs - (a.elapsed_s ?? 0) * 1000,
+        etaS: a.eta_s ?? 0,
+      };
+    }
+    set({ seq: s.seq, agents });
+  },
+
+  applyEvent: (e, nowMs = now()) => {
+    const state = get();
+    if (e.seq <= state.seq) return;
+    const id = String(e.data.agent ?? "");
+    const agents = { ...state.agents };
+    const current = agents[id];
+    switch (e.event) {
+      case "agent_joined":
+        agents[id] = {
+          id,
+          name: String(e.data.name ?? id),
+          x: Number(e.data.x ?? 0),
+          z: Number(e.data.z ?? 0),
+          place: null,
+          activity: "idle",
+          path: [],
+          startedAt: nowMs,
+          etaS: 0,
+        };
+        break;
+      case "move_started":
+        if (current) {
+          const here = positionAt(current, nowMs);
+          agents[id] = {
+            ...current,
+            ...here,
+            place: null,
+            activity: "walking",
+            path: (e.data.path as Pt[]) ?? [],
+            startedAt: nowMs,
+            etaS: Number(e.data.eta_s ?? 0),
+          };
+        }
+        break;
+      case "arrived":
+      case "stopped":
+        if (current) {
+          const end =
+            e.event === "arrived" && current.path.length
+              ? { x: current.path[current.path.length - 1][0], z: current.path[current.path.length - 1][1] }
+              : e.event === "stopped"
+                ? { x: Number(e.data.x), z: Number(e.data.z) }
+                : { x: current.x, z: current.z };
+          agents[id] = {
+            ...current,
+            ...end,
+            place: (e.data.place as string | null) ?? null,
+            activity: "idle",
+            path: [],
+          };
+        }
+        break;
+    }
+    const text = describe(e, agents, state.map);
+    const feed = text ? [{ seq: e.seq, text }, ...state.feed].slice(0, FEED_MAX) : state.feed;
+    set({ seq: e.seq, agents, feed });
+  },
+}));

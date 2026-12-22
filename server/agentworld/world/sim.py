@@ -279,8 +279,9 @@ class World:
         self, kind: str, actor_id: str, location_id: str | None, data: dict[str, Any]
     ) -> WorldEvent:
         actor = self._agents[actor_id]
+        payload = {"agent": actor_id, **data}  # clients need to know who the event is about
         ev = WorldEvent(
-            self._next_seq, self.tick, kind, actor_id, location_id, self._audience(actor), data
+            self._next_seq, self.tick, kind, actor_id, location_id, self._audience(actor), payload
         )
         self._next_seq += 1
         return ev
