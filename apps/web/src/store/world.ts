@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Tier } from "../views/anime/quality";
 
 export type Pt = [number, number];
 
@@ -88,7 +89,11 @@ interface WorldState {
   agents: Record<string, AgentView>;
   feed: FeedItem[];
   selected: string | null;
+  yawIndex: number; // 2.5D view: 0..3 (45°, 135°, 225°, 315°)
+  quality: Tier | "auto";
   reset: () => void;
+  rotate: (dir: 1 | -1) => void;
+  setQuality: (q: Tier | "auto") => void;
   setSelected: (id: string | null) => void;
   setMap: (map: CityMap) => void;
   setConnected: (connected: boolean) => void;
@@ -159,8 +164,13 @@ export const useWorld = create<WorldState>((set, get) => ({
   agents: {},
   feed: [],
   selected: null,
+  yawIndex: 0,
+  quality: "auto",
 
-  reset: () => set({ map: null, connected: false, seq: 0, agents: {}, feed: [], selected: null }),
+  reset: () =>
+    set({ map: null, connected: false, seq: 0, agents: {}, feed: [], selected: null, yawIndex: 0, quality: "auto" }),
+  rotate: (dir) => set((s) => ({ yawIndex: (s.yawIndex + dir + 4) % 4 })),
+  setQuality: (quality) => set({ quality }),
   setSelected: (selected) => set({ selected }),
   setMap: (map) => set({ map }),
   setConnected: (connected) => set({ connected }),

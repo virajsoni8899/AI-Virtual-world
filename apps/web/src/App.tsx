@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { connectSpectator, loadMap } from "./net/spectate";
 import { useWorld } from "./store/world";
-import { CityScene3D } from "./views/CityScene3D";
+import { AnimeCity } from "./views/anime/AnimeCity";
 import { MapView2D } from "./views/MapView2D";
 import { appearanceFor } from "./views/scene/appearance";
 
@@ -57,6 +57,9 @@ export function App() {
   const connected = useWorld((s) => s.connected);
   const agentCount = useWorld((s) => Object.keys(s.agents).length);
   const feed = useWorld((s) => s.feed);
+  const rotate = useWorld((s) => s.rotate);
+  const quality = useWorld((s) => s.quality);
+  const setQuality = useWorld((s) => s.setQuality);
 
   useEffect(() => {
     loadMap()
@@ -73,6 +76,22 @@ export function App() {
         </span>
         <span className={connected ? "status live" : "status"}>{connected ? "Live" : "Connecting…"}</span>
         <span className="count">{agentCount} {agentCount === 1 ? "agent" : "agents"} online</span>
+        {view === "3d" && (
+          <div className="view-tools">
+            <button onClick={() => rotate(-1)} title="Rotate left (Q)">⟲</button>
+            <button onClick={() => rotate(1)} title="Rotate right (E)">⟳</button>
+            <select
+              value={quality}
+              onChange={(e) => setQuality(e.target.value as typeof quality)}
+              title="Graphics quality"
+            >
+              <option value="auto">Quality: Auto</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+        )}
         <div className="toggle">
           <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>
             City
@@ -83,7 +102,7 @@ export function App() {
         </div>
       </header>
       <main className="stage">
-        {error ? <p className="error">{error}</p> : view === "3d" ? <CityScene3D /> : <MapView2D />}
+        {error ? <p className="error">{error}</p> : view === "3d" ? <AnimeCity /> : <MapView2D />}
         <aside className="feed">
           <h2>Live feed</h2>
           <ul>
@@ -94,7 +113,7 @@ export function App() {
           </ul>
         </aside>
         {view === "3d" && <AgentCard />}
-        {view === "3d" && <div className="controls-hint">Drag to orbit · Scroll to zoom · Click an agent to follow</div>}
+        {view === "3d" && <div className="controls-hint">Drag to move · Scroll to zoom · Q/E rotate · Click an agent to follow · F stats</div>}
       </main>
     </div>
   );

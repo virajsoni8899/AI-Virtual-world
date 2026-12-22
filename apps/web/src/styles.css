@@ -33,7 +33,7 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 }
 @keyframes pulse { 50% { opacity: 0.45; } }
 .count { font-size: 13px; color: var(--muted); }
-.toggle { margin-left: auto; display: flex; background: rgba(255,255,255,0.05); border-radius: 9px; padding: 3px; }
+.toggle { display: flex; background: rgba(255,255,255,0.05); border-radius: 9px; padding: 3px; }
 .toggle button {
   background: transparent; color: var(--muted); border: 0; padding: 6px 14px;
   border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500;
@@ -42,6 +42,16 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 
 .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .stage > div:first-child, .stage > canvas, .stage > svg { position: absolute !important; inset: 0; width: 100%; height: 100%; }
+.anime-stage { position: absolute; inset: 0; overflow: hidden; background: #d9f1ff; }
+.anime-stage .sky-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; }
+.anime-stage .anime-canvas { position: absolute !important; inset: 0; }
+.sky-clouds.slow { animation: drift 90s linear infinite alternate; }
+.sky-clouds.fast { animation: drift 50s linear infinite alternate-reverse; }
+@keyframes drift { from { transform: translateX(-40px); } to { transform: translateX(60px); } }
+.hud { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font: 12px ui-monospace, monospace; color: #eaffea; background: rgba(15,17,23,.7); padding: 5px 12px; border-radius: 999px; }
+.view-tools { display: flex; gap: 4px; margin-left: auto; }
+.view-tools button, .view-tools select { background: rgba(255,255,255,.06); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.view-tools select option { background: #161922; }
 
 .feed {
   position: absolute; left: 16px; bottom: 16px; width: 330px; max-height: 38%;

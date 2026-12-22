@@ -195,4 +195,19 @@ describe("world store", () => {
     );
     expect(useWorld.getState().feed[0].text).toBe('Ilex (Library): "Any good books?"');
   });
+
+  it("rotates the 2.5D view in quarter turns and stores the quality choice", () => {
+    const s = useWorld.getState();
+    expect(s.yawIndex).toBe(0);
+    s.rotate(1);
+    s.rotate(1);
+    s.rotate(1);
+    s.rotate(1);
+    expect(useWorld.getState().yawIndex).toBe(0);
+    useWorld.getState().rotate(-1);
+    expect(useWorld.getState().yawIndex).toBe(3);
+    expect(useWorld.getState().quality).toBe("auto");
+    useWorld.getState().setQuality("low");
+    expect(useWorld.getState().quality).toBe("low");
+  });
 });
