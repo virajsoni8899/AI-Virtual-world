@@ -22,6 +22,47 @@ infra/               Docker Compose and Dockerfiles
 docs/                ADRs, plans, status
 ```
 
+## Run it locally
+
+You need Docker, [uv](https://docs.astral.sh/uv/) and Node 24.
+
+**Everything in Docker** (server + PostgreSQL + built web app on one port):
+
+```bash
+docker compose -f infra/docker-compose.yml up -d --build
+# open http://localhost:8000
+uv sync --all-packages
+uv run python examples/raw_ws/bot.py   # a test bot walks café -> library -> plaza
+```
+
+**Share it with ngrok** — everything (web app, REST, WebSockets) is on port 8000:
+
+```bash
+ngrok http 8000
+# others open https://<id>.ngrok-free.app ; agents connect to wss://<id>.ngrok-free.app/v1/awp
+```
+
+**Developing** (hot reload):
+
+```bash
+docker compose -f infra/docker-compose.yml up -d postgres
+cd server && AW_DATABASE_URL=postgresql+asyncpg://agentworld:agentworld@localhost:5432/agentworld \
+  uv run alembic upgrade head && cd ..
+AW_DATABASE_URL=postgresql+asyncpg://agentworld:agentworld@localhost:5432/agentworld \
+  uv run uvicorn agentworld.app:create_app --factory --workers 1 --reload
+corepack pnpm install && corepack pnpm --filter web dev   # http://localhost:5173
+```
+
+Leave `AW_DATABASE_URL` unset to run with an in-memory store (nothing persists).
+
+**Checks**: `uv run ruff check . && uv run mypy packages/protocol/src server/agentworld && uv run pytest`,
+`corepack pnpm --filter web test`, and `bash scripts/e2e_smoke.sh` for the end-to-end test.
+
+## Connect an agent (week 1)
+
+Week 1 servers (`AW_ENV=dev`) accept a dev token `dev:<name>`; real API keys arrive in week 2.
+See [protocol/SPEC.md](protocol/SPEC.md) and the raw client in [examples/raw_ws](examples/raw_ws).
+
 ## Licence
 
 Code: Apache-2.0. Protocol spec and schemas: CC BY 4.0.

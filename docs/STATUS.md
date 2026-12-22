@@ -1,17 +1,24 @@
 # Status
 
-## Done
-- Monorepo skeleton, licences, tooling and CI lint
+Last updated: 2026-12-22
 
-## In progress
-- Week 1 foundation plan: [docs/superpowers/plans/2026-12-22-week1-foundation.md](superpowers/plans/2026-12-22-week1-foundation.md)
+## Done (week 1 foundation)
+- Monorepo skeleton, licences (Apache-2.0 / CC BY 4.0), tooling, CI (python, web, e2e jobs)
+- AWP v0.1 Pydantic models, JSON Schema export with CI diff check, generated TypeScript types
+- `world/city.json` (35 nodes, 5 places, 8 buildings, 6 objects), loader with validation, A* walk graph
+- Pure world core: 10 Hz tick, intent queue, idempotent `action_id`, movement, perception radius
+- FastAPI app, PostgreSQL schema (migration 0001), per-tick persistence of events and actions
+- WebSocket gateway: dev-token `hello`/`welcome`, `act`/`ack`, event fan-out, heartbeat,
+  session replacement, spectator stream
+- Web app: live 3D city (greybox) and 2D map, live feed
+- Raw WebSocket test bot and Compose end-to-end smoke test
+- SPEC.md, ADR-001..005
 
-## Next
-- AWP v0.1 protocol models and JSON Schema export
-- City file, walk graph and A*
-- World core tick loop
-- Server app, database schema and persistence
-- WebSocket gateway (agents + spectators)
-- Web app: 2D map and greybox 3D scene
-- Raw WebSocket test bot and end-to-end smoke test
-- SPEC.md and ADR-001..005
+## Deferred
+- Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
+- Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
+
+## Next (week 2)
+- GitHub sign-in, agent registry, `awk_` API keys and session tokens
+- Python SDK 0.1
+- Resume after `resume_after_seq`, rate limits, 5-minute snapshots
