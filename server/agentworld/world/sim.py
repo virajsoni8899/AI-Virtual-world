@@ -1,0 +1,382 @@
+"""The world core: a fixed-tick simulation driven by queued intents.
+
+Tick order: drain intents -> dedupe -> validate -> apply -> advance movement -> assign seq.
+Nothing here does I/O; the gateway feeds intents in and ships results out.
+"""
+
+import math
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from .city import City
+from .graph import WalkGraph
+
+AckStatus = Literal["accepted", "rejected", "duplicate"]
+Activity = Literal["idle", "walking"]
+
+PERCEPTION_RADIUS_M = 20.0
+WEEK1_ACTIONS = ("move", "stop", "wait")
+EPS = 1e-9
+
+
+@dataclass(frozen=True, slots=True)
+class Intent:
+    agent_id: str
+    action_id: str
+    action: str
+    params: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class AckResult:
+    agent_id: str
+    action_id: str
+    status: AckStatus
+    code: str | None = None
+    message: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorldEvent:
+    seq: int
+    tick: int
+    type: str
+    actor_id: str | None
+    location_id: str | None
+    audience: tuple[str, ...]
+    data: dict[str, Any]
+    public: bool = True
+
+
+@dataclass
+class TickResult:
+    tick: int
+    acks: list[AckResult] = field(default_factory=list)
+    events: list[WorldEvent] = field(default_factory=list)
+    actions: list[tuple[Intent, AckResult]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentState:
+    id: str
+    name: str
+    x: float
+    z: float
+    node: str | None
+    place: str | None
+    activity: Activity
+    path: tuple[str, ...]
+
+
+@dataclass
+class _Move:
+    points: list[tuple[float, float]]
+    cum: list[float]
+    total: float
+    start_tick: int
+    total_ticks: int
+    goal_node: str
+    goal_place: str | None
+    node_path: list[str]
+
+
+@dataclass
+class _Agent:
+    id: str
+    name: str
+    x: float
+    z: float
+    node: str | None
+    place: str | None
+    move: _Move | None = None
+
+
+class _Reject(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class World:
+    def __init__(
+        self, city: City, *, next_seq: int = 1, speed_mps: float = 1.4, tick_s: float = 0.1
+    ) -> None:
+        self.city = city
+        self.graph = WalkGraph(city)
+        self.speed_mps = speed_mps
+        self.tick_s = tick_s
+        self.step_m = speed_mps * tick_s
+        self.tick = 0
+        self._next_seq = next_seq
+        self._agents: dict[str, _Agent] = {}
+        self._queue: deque[Intent] = deque()
+        self.seen_action_ids: set[tuple[str, str]] = set()
+        self._place_by_node: dict[str, str] = {}
+        for p in sorted(city.places.values(), key=lambda p: p.id):
+            self._place_by_node.setdefault(p.anchor, p.id)
+
+    # --- public API ---------------------------------------------------------------------------
+
+    @property
+    def last_seq(self) -> int:
+        return self._next_seq - 1
+
+    def has_agent(self, agent_id: str) -> bool:
+        return agent_id in self._agents
+
+    def spawn(self, agent_id: str, name: str, at: str = "loc:plaza") -> list[WorldEvent]:
+        if agent_id in self._agents:
+            return []
+        place = self.city.places[at]
+        node = self.city.nodes[place.anchor]
+        self._agents[agent_id] = _Agent(agent_id, name, node.x, node.z, node.id, place.id)
+        ev = self._event(
+            "agent_joined", agent_id, place.id, {"name": name, "x": node.x, "z": node.z}
+        )
+        return [ev]
+
+    def submit(self, intent: Intent) -> None:
+        self._queue.append(intent)
+
+    def step(self) -> TickResult:
+        self.tick += 1
+        result = TickResult(tick=self.tick)
+        while self._queue:
+            intent = self._queue.popleft()
+            key = (intent.agent_id, intent.action_id)
+            if key in self.seen_action_ids:
+                result.acks.append(AckResult(intent.agent_id, intent.action_id, "duplicate"))
+                continue
+            self.seen_action_ids.add(key)
+            try:
+                events = self._apply(intent)
+                ack = AckResult(intent.agent_id, intent.action_id, "accepted")
+            except _Reject as r:
+                events = []
+                ack = AckResult(intent.agent_id, intent.action_id, "rejected", r.code, r.message)
+            result.acks.append(ack)
+            result.actions.append((intent, ack))
+            result.events.extend(events)
+        result.events.extend(self._advance())
+        return result
+
+    def agent_state(self, agent_id: str) -> AgentState:
+        a = self._agents[agent_id]
+        return AgentState(
+            a.id,
+            a.name,
+            a.x,
+            a.z,
+            a.node,
+            a.place,
+            "walking" if a.move else "idle",
+            tuple(a.move.node_path) if a.move else (),
+        )
+
+    def observe(self, agent_id: str) -> dict[str, Any]:
+        a = self._agents[agent_id]
+        location = None
+        if a.place:
+            p = self.city.places[a.place]
+            location = {
+                "id": p.id,
+                "name": p.name,
+                "description": {"source": "world", "text": p.description},
+            }
+        nearby_agents = []
+        for o in sorted(self._agents.values(), key=lambda o: o.id):
+            if o.id == a.id:
+                continue
+            d = math.hypot(o.x - a.x, o.z - a.z)
+            if d <= PERCEPTION_RADIUS_M:
+                nearby_agents.append(
+                    {
+                        "id": o.id,
+                        "name": o.name,
+                        "distance_m": round(d, 1),
+                        "state": "walking" if o.move else "idle",
+                    }
+                )
+        nearby_objects = []
+        for obj in sorted(self.city.objects.values(), key=lambda o: o.id):
+            n = self.city.nodes[obj.node]
+            d = math.hypot(n.x - a.x, n.z - a.z)
+            if d <= PERCEPTION_RADIUS_M:
+                nearby_objects.append(
+                    {
+                        "id": obj.id,
+                        "kind": obj.kind,
+                        "name": obj.name,
+                        "distance_m": round(d, 1),
+                        "verbs": list(obj.verbs),
+                    }
+                )
+        places = []
+        start = a.node or self.graph.nearest_node(a.x, a.z)
+        for p in sorted(self.city.places.values(), key=lambda p: p.id):
+            path = self.graph.find_path(start, p.anchor)
+            if path is None:
+                continue
+            length = math.hypot(*self._node_xy_delta(a, start)) + self.graph.path_length(path)
+            places.append({"id": p.id, "name": p.name, "eta_s": self._eta_int(length)})
+        return {
+            "seq": self.last_seq,
+            "self": {
+                "id": a.id,
+                "name": a.name,
+                "location": a.place,
+                "pos": {"x": round(a.x, 2), "z": round(a.z, 2)},
+                "state": "walking" if a.move else "idle",
+            },
+            "location": location,
+            "nearby_agents": nearby_agents,
+            "nearby_objects": nearby_objects,
+            "places": places,
+            "recent_speech": [],
+            "capabilities": {"actions": list(WEEK1_ACTIONS)},
+        }
+
+    def public_snapshot(self) -> dict[str, Any]:
+        agents = []
+        for a in sorted(self._agents.values(), key=lambda a: a.id):
+            entry: dict[str, Any] = {
+                "id": a.id,
+                "name": a.name,
+                "x": round(a.x, 3),
+                "z": round(a.z, 3),
+                "place": a.place,
+                "activity": "walking" if a.move else "idle",
+            }
+            if a.move:
+                elapsed = (self.tick - a.move.start_tick) * self.tick_s
+                entry["path"] = [list(p) for p in a.move.points]
+                entry["eta_s"] = round(a.move.total_ticks * self.tick_s, 2)
+                entry["elapsed_s"] = round(elapsed, 2)
+            agents.append(entry)
+        return {"seq": self.last_seq, "agents": agents}
+
+    # --- internals ----------------------------------------------------------------------------
+
+    def _node_xy_delta(self, a: _Agent, node_id: str) -> tuple[float, float]:
+        n = self.city.nodes[node_id]
+        return (n.x - a.x, n.z - a.z)
+
+    def _eta_int(self, length_m: float) -> int:
+        return math.ceil(length_m / self.speed_mps - EPS)
+
+    def _audience(self, actor: _Agent) -> tuple[str, ...]:
+        return tuple(
+            sorted(
+                o.id
+                for o in self._agents.values()
+                if math.hypot(o.x - actor.x, o.z - actor.z) <= PERCEPTION_RADIUS_M
+            )
+        )
+
+    def _event(
+        self, kind: str, actor_id: str, location_id: str | None, data: dict[str, Any]
+    ) -> WorldEvent:
+        actor = self._agents[actor_id]
+        ev = WorldEvent(
+            self._next_seq, self.tick, kind, actor_id, location_id, self._audience(actor), data
+        )
+        self._next_seq += 1
+        return ev
+
+    def _apply(self, intent: Intent) -> list[WorldEvent]:
+        a = self._agents.get(intent.agent_id)
+        if a is None:
+            raise _Reject("INVALID_PARAMS", "agent is not in the world")
+        if intent.action == "move":
+            return self._start_move(a, intent.params)
+        if intent.action == "stop":
+            return self._stop(a)
+        if intent.action == "wait":
+            return []
+        raise _Reject("INVALID_PARAMS", f"action {intent.action!r} is not available yet")
+
+    def _resolve(self, target: str) -> tuple[str, str | None]:
+        if target in self.city.places:
+            return self.city.places[target].anchor, target
+        if target in self.city.objects:
+            node = self.city.objects[target].node
+            return node, self._place_by_node.get(node)
+        if target in self.city.nodes:
+            return target, self._place_by_node.get(target)
+        if target in self._agents:
+            o = self._agents[target]
+            node = o.node or self.graph.nearest_node(o.x, o.z)
+            return node, self._place_by_node.get(node)
+        raise _Reject("UNKNOWN_TARGET", f"no such target {target!r}")
+
+    def _start_move(self, a: _Agent, params: dict[str, Any]) -> list[WorldEvent]:
+        target = params.get("to")
+        if not isinstance(target, str) or not target:
+            raise _Reject("INVALID_PARAMS", "move needs a string 'to'")
+        goal, goal_place = self._resolve(target)
+        start = a.node or self.graph.nearest_node(a.x, a.z)
+        node_path = self.graph.find_path(start, goal)
+        if node_path is None:
+            raise _Reject("UNREACHABLE", f"{target!r} cannot be reached from here")
+        points = [(a.x, a.z)]
+        for nid in node_path:
+            n = self.city.nodes[nid]
+            if math.hypot(n.x - points[-1][0], n.z - points[-1][1]) > EPS:
+                points.append((n.x, n.z))
+        a.move = None
+        if len(points) == 1:  # already there
+            a.node, a.place = goal, goal_place
+            return [self._event("arrived", a.id, goal_place, {"at": goal, "place": goal_place})]
+        cum = [0.0]
+        for (x1, z1), (x2, z2) in zip(points, points[1:], strict=False):
+            cum.append(cum[-1] + math.hypot(x2 - x1, z2 - z1))
+        total = cum[-1]
+        total_ticks = max(1, math.ceil(total / self.step_m - EPS))
+        a.move = _Move(points, cum, total, self.tick - 1, total_ticks, goal, goal_place, node_path)
+        from_place = a.place
+        a.node, a.place = None, None
+        return [
+            self._event(
+                "move_started",
+                a.id,
+                from_place,
+                {
+                    "to": target,
+                    "path": [[round(x, 3), round(z, 3)] for x, z in points],
+                    "node_path": node_path,
+                    "eta_s": round(total_ticks * self.tick_s, 2),
+                },
+            )
+        ]
+
+    def _stop(self, a: _Agent) -> list[WorldEvent]:
+        a.move = None
+        return [self._event("stopped", a.id, a.place, {"x": round(a.x, 3), "z": round(a.z, 3)})]
+
+    def _advance(self) -> list[WorldEvent]:
+        events: list[WorldEvent] = []
+        for a in sorted(self._agents.values(), key=lambda a: a.id):
+            m = a.move
+            if m is None:
+                continue
+            k = self.tick - m.start_tick
+            if k >= m.total_ticks:
+                a.x, a.z = m.points[-1]
+                a.node, a.place, a.move = m.goal_node, m.goal_place, None
+                events.append(
+                    self._event(
+                        "arrived", a.id, m.goal_place, {"at": m.goal_node, "place": m.goal_place}
+                    )
+                )
+                continue
+            dist = k * self.step_m
+            i = 1
+            while i < len(m.cum) - 1 and m.cum[i] < dist:
+                i += 1
+            seg = m.cum[i] - m.cum[i - 1]
+            t = 0.0 if seg <= EPS else (dist - m.cum[i - 1]) / seg
+            (x1, z1), (x2, z2) = m.points[i - 1], m.points[i]
+            a.x, a.z = x1 + (x2 - x1) * t, z1 + (z2 - z1) * t
+        return events
