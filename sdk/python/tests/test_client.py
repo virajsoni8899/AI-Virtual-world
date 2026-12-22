@@ -75,3 +75,23 @@ def test_sync_agent_basic(server_url: str) -> None:
         assert agent.emote("wave").status == "accepted"
     finally:
         agent.close()
+
+
+async def test_receive_timeout_keeps_stream_alive(server_url: str) -> None:
+    a, b = Agent(server_url, "dev:sdk-recv-a"), Agent(server_url, "dev:sdk-recv-b")
+    await a.connect()
+    await b.connect()
+    try:
+        while await b.receive(timeout=0.3) is not None:  # drain the welcome burst
+            pass
+        assert await b.receive(timeout=0.05) is None  # quiet: times out, stream stays usable
+        assert await b.receive(timeout=0.05) is None
+        await a.say("still listening?")
+        got = None
+        while got is None or not (isinstance(got, Event) and got.event == "said"):
+            got = await b.receive(timeout=5)
+            assert got is not None
+        assert got.data["text"]["text"] == "still listening?"
+    finally:
+        await a.close()
+        await b.close()

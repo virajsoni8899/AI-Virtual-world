@@ -170,12 +170,26 @@ class Agent:
     # --- messages ---------------------------------------------------------------------------
 
     async def messages(self) -> AsyncIterator[Message]:
-        """Observations, events, errors and byes, in arrival order."""
+        """Observations, events, errors and byes, in arrival order.
+
+        Don't wrap ``anext()`` of this iterator in a timeout: cancelling an async generator
+        closes it. Use :meth:`receive` with ``timeout`` instead.
+        """
         while True:
             msg = await self._inbox.get()
             if msg is None:
                 return
             yield msg
+
+    async def receive(self, timeout: float | None = None) -> Message | None:  # noqa: ASYNC109
+        """The next message, or ``None`` if ``timeout`` seconds pass (or the connection ended)."""
+        try:
+            msg = await asyncio.wait_for(self._inbox.get(), timeout)
+        except TimeoutError:
+            return None
+        if msg is None:
+            self._inbox.put_nowait(None)  # keep reporting "ended" to later calls
+        return msg
 
     # --- actions ----------------------------------------------------------------------------
 
