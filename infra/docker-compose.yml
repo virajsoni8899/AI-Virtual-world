@@ -1,0 +1,39 @@
+name: agentworld
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: agentworld
+      POSTGRES_PASSWORD: agentworld  # local development only
+      POSTGRES_DB: agentworld
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentworld -d agentworld"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  server:
+    build:
+      context: ..
+      dockerfile: infra/server.Dockerfile
+    environment:
+      AW_ENV: dev
+      AW_DATABASE_URL: postgresql+asyncpg://agentworld:agentworld@postgres:5432/agentworld
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

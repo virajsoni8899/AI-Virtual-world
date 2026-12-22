@@ -1,0 +1,18 @@
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AW_", validate_assignment=True)
+
+    env: Literal["dev", "prod"] = "dev"
+    database_url: str | None = None  # None -> in-memory store (dev and tests only)
+    city_path: Path = REPO_ROOT / "world" / "city.json"
+    tick_hz: int = 10
+    web_dist: Path | None = None
+    hello_timeout_s: float = 10.0
+    ping_interval_s: float = 20.0

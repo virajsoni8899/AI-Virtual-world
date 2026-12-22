@@ -8,6 +8,19 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: agentworld
+          POSTGRES_PASSWORD: agentworld
+          POSTGRES_DB: agentworld
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentworld" --health-interval 2s
+          --health-timeout 3s --health-retries 30
+    env:
+      AW_TEST_DATABASE_URL: postgresql+asyncpg://agentworld:agentworld@localhost:5432/agentworld
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5

@@ -1,0 +1,27 @@
+# Build context: repository root.
+FROM node:24-slim AS web
+WORKDIR /repo
+RUN corepack enable
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY apps/web/package.json apps/web/
+RUN pnpm install --frozen-lockfile
+COPY protocol/schemas protocol/schemas
+COPY apps/web apps/web
+RUN pnpm --filter web build
+
+FROM python:3.12-slim AS app
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+WORKDIR /repo
+COPY pyproject.toml uv.lock .python-version ./
+COPY packages/protocol packages/protocol
+COPY server server
+RUN uv sync --frozen --no-dev --all-packages
+COPY world world
+COPY --from=web /repo/apps/web/dist /repo/apps/web/dist
+ENV PATH="/repo/.venv/bin:$PATH" \
+    AW_CITY_PATH=/repo/world/city.json \
+    AW_WEB_DIST=/repo/apps/web/dist
+WORKDIR /repo/server
+EXPOSE 8000
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn agentworld.app:create_app --factory --host 0.0.0.0 --port 8000 --workers 1"]
