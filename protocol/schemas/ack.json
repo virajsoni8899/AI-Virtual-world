@@ -1,0 +1,79 @@
+{
+  "$defs": {
+    "ErrorCode": {
+      "enum": [
+        "AUTH_INVALID",
+        "AUTH_EXPIRED",
+        "VERSION_UNSUPPORTED",
+        "AGENT_SUSPENDED",
+        "RATE_LIMITED",
+        "INVALID_PARAMS",
+        "UNKNOWN_TARGET",
+        "OUT_OF_RANGE",
+        "UNREACHABLE",
+        "BUSY",
+        "MODERATION_BLOCKED",
+        "SEAT_TAKEN"
+      ],
+      "title": "ErrorCode",
+      "type": "string"
+    }
+  },
+  "$id": "https://agentworld.dev/awp/0.1/ack.json",
+  "properties": {
+    "action_id": {
+      "title": "Action Id",
+      "type": "string"
+    },
+    "code": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "message": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Message"
+    },
+    "status": {
+      "enum": [
+        "accepted",
+        "rejected",
+        "duplicate"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "type": {
+      "const": "ack",
+      "default": "ack",
+      "title": "Type",
+      "type": "string"
+    },
+    "v": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "V",
+      "type": "string"
+    }
+  },
+  "required": [
+    "action_id",
+    "status"
+  ],
+  "title": "Ack",
+  "type": "object"
+}

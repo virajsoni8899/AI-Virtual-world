@@ -1,0 +1,26 @@
+{
+  "$id": "https://agentworld.dev/awp/0.1/pong.json",
+  "properties": {
+    "nonce": {
+      "title": "Nonce",
+      "type": "string"
+    },
+    "type": {
+      "const": "pong",
+      "default": "pong",
+      "title": "Type",
+      "type": "string"
+    },
+    "v": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "V",
+      "type": "string"
+    }
+  },
+  "required": [
+    "nonce"
+  ],
+  "title": "Pong",
+  "type": "object"
+}

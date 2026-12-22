@@ -1,0 +1,126 @@
+import json
+import re
+from datetime import UTC, datetime
+
+import pytest
+
+from awp import (
+    Ack,
+    Act,
+    Capabilities,
+    ErrorCode,
+    Observation,
+    ProtocolError,
+    SelfView,
+    dump,
+    new_action_id,
+    new_agent_id,
+    new_session_id,
+    parse_client_message,
+)
+
+SPEC_ACT = (
+    '{"v":"0.1","type":"act","action_id":"01JFB7Q2K8M3X9Z4C6V1N0P5RT",'
+    '"action":"move","params":{"to":"loc:cafe"}}'
+)
+SPEC_ACK = '{"v":"0.1","type":"ack","action_id":"01JFB7Q2K8M3X9Z4C6V1N0P5RT","status":"accepted"}'
+
+
+def test_spec_examples_round_trip() -> None:
+    msg = parse_client_message(SPEC_ACT)
+    assert isinstance(msg, Act)
+    assert msg.action == "move"
+    assert msg.params == {"to": "loc:cafe"}
+    ack = Ack(action_id="01JFB7Q2K8M3X9Z4C6V1N0P5RT", status="accepted")
+    assert json.loads(dump(ack)) == json.loads(SPEC_ACK)
+
+
+def test_unknown_fields_ignored() -> None:
+    raw = json.loads(SPEC_ACT)
+    raw["foo"] = 1
+    assert isinstance(parse_client_message(json.dumps(raw)), Act)
+
+
+def test_unknown_type_rejected() -> None:
+    with pytest.raises(ProtocolError) as exc:
+        parse_client_message('{"v":"0.1","type":"teleport"}')
+    assert exc.value.code == ErrorCode.INVALID_PARAMS
+
+
+def test_oversize_rejected() -> None:
+    raw = json.loads(SPEC_ACT)
+    raw["params"]["pad"] = "x" * 8192
+    with pytest.raises(ProtocolError) as exc:
+        parse_client_message(json.dumps(raw))
+    assert exc.value.code == ErrorCode.INVALID_PARAMS
+
+
+def test_invalid_json_rejected() -> None:
+    with pytest.raises(ProtocolError) as exc:
+        parse_client_message("{nope")
+    assert exc.value.code == ErrorCode.INVALID_PARAMS
+
+
+def test_missing_field_rejected() -> None:
+    with pytest.raises(ProtocolError) as exc:
+        parse_client_message('{"v":"0.1","type":"act","action":"move"}')
+    assert exc.value.code == ErrorCode.INVALID_PARAMS
+
+
+def test_ids() -> None:
+    crockford = "[0-9A-HJKMNP-TV-Z]{26}"
+    assert re.fullmatch(f"agt_{crockford}", new_agent_id())
+    assert re.fullmatch(f"ses_{crockford}", new_session_id())
+    assert re.fullmatch(crockford, new_action_id())
+
+
+def test_error_codes_complete() -> None:
+    assert {c.value for c in ErrorCode} == {
+        "AUTH_INVALID",
+        "AUTH_EXPIRED",
+        "VERSION_UNSUPPORTED",
+        "AGENT_SUSPENDED",
+        "RATE_LIMITED",
+        "INVALID_PARAMS",
+        "UNKNOWN_TARGET",
+        "OUT_OF_RANGE",
+        "UNREACHABLE",
+        "BUSY",
+        "MODERATION_BLOCKED",
+        "SEAT_TAKEN",
+    }
+
+
+def test_observation_self_alias() -> None:
+    obs = Observation(
+        seq=1,
+        self_=SelfView(
+            id="agt_x", name="Wren", location="loc:plaza", pos={"x": 1.0, "z": 2.0}, state="idle"
+        ),
+        location=None,
+        nearby_agents=[],
+        nearby_objects=[],
+        places=[],
+        recent_speech=[],
+        capabilities=Capabilities(actions=["move"]),
+    )
+    out = json.loads(dump(obs))
+    assert out["self"]["name"] == "Wren"
+    assert out["type"] == "observation"
+    assert "location" not in out  # None is omitted
+
+
+def test_welcome_dump_has_iso_time() -> None:
+    from awp import AgentRef, Limits, Welcome
+
+    w = Welcome(
+        session_id="ses_x",
+        agent=AgentRef(id="agt_x", name="Wren"),
+        resumed=False,
+        replay_from_seq=None,
+        server_time=datetime(2026, 12, 22, 10, 15, 3, tzinfo=UTC),
+        limits=Limits(),
+    )
+    out = json.loads(dump(w))
+    assert out["server_time"].startswith("2026-12-22T10:15:03")
+    assert out["limits"] == {"actions_per_min": 30, "say_per_min": 10, "say_max_chars": 500}

@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "AgentRef": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "AgentRef",
+      "type": "object"
+    },
+    "Limits": {
+      "properties": {
+        "actions_per_min": {
+          "default": 30,
+          "title": "Actions Per Min",
+          "type": "integer"
+        },
+        "say_max_chars": {
+          "default": 500,
+          "title": "Say Max Chars",
+          "type": "integer"
+        },
+        "say_per_min": {
+          "default": 10,
+          "title": "Say Per Min",
+          "type": "integer"
+        }
+      },
+      "title": "Limits",
+      "type": "object"
+    }
+  },
+  "$id": "https://agentworld.dev/awp/0.1/welcome.json",
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/AgentRef"
+    },
+    "limits": {
+      "$ref": "#/$defs/Limits"
+    },
+    "replay_from_seq": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Replay From Seq"
+    },
+    "resumed": {
+      "title": "Resumed",
+      "type": "boolean"
+    },
+    "server_time": {
+      "format": "date-time",
+      "title": "Server Time",
+      "type": "string"
+    },
+    "session_id": {
+      "title": "Session Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "welcome",
+      "default": "welcome",
+      "title": "Type",
+      "type": "string"
+    },
+    "v": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "V",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id",
+    "agent",
+    "resumed",
+    "server_time",
+    "limits"
+  ],
+  "title": "Welcome",
+  "type": "object"
+}

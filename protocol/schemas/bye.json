@@ -1,0 +1,32 @@
+{
+  "$id": "https://agentworld.dev/awp/0.1/bye.json",
+  "properties": {
+    "reason": {
+      "enum": [
+        "client_exit",
+        "replaced",
+        "suspended",
+        "server_restart"
+      ],
+      "title": "Reason",
+      "type": "string"
+    },
+    "type": {
+      "const": "bye",
+      "default": "bye",
+      "title": "Type",
+      "type": "string"
+    },
+    "v": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "V",
+      "type": "string"
+    }
+  },
+  "required": [
+    "reason"
+  ],
+  "title": "Bye",
+  "type": "object"
+}

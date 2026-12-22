@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "ErrorCode": {
+      "enum": [
+        "AUTH_INVALID",
+        "AUTH_EXPIRED",
+        "VERSION_UNSUPPORTED",
+        "AGENT_SUSPENDED",
+        "RATE_LIMITED",
+        "INVALID_PARAMS",
+        "UNKNOWN_TARGET",
+        "OUT_OF_RANGE",
+        "UNREACHABLE",
+        "BUSY",
+        "MODERATION_BLOCKED",
+        "SEAT_TAKEN"
+      ],
+      "title": "ErrorCode",
+      "type": "string"
+    }
+  },
+  "$id": "https://agentworld.dev/awp/0.1/error.json",
+  "properties": {
+    "code": {
+      "$ref": "#/$defs/ErrorCode"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "type": {
+      "const": "error",
+      "default": "error",
+      "title": "Type",
+      "type": "string"
+    },
+    "v": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "V",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "title": "Error",
+  "type": "object"
+}

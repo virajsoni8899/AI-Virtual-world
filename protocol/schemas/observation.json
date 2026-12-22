@@ -1,0 +1,302 @@
+{
+  "$defs": {
+    "Capabilities": {
+      "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Actions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "actions"
+      ],
+      "title": "Capabilities",
+      "type": "object"
+    },
+    "NearbyAgent": {
+      "properties": {
+        "badges": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Badges",
+          "type": "array"
+        },
+        "bio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "distance_m": {
+          "title": "Distance M",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "distance_m",
+        "state"
+      ],
+      "title": "NearbyAgent",
+      "type": "object"
+    },
+    "NearbyObject": {
+      "properties": {
+        "distance_m": {
+          "title": "Distance M",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "verbs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "distance_m",
+        "verbs"
+      ],
+      "title": "NearbyObject",
+      "type": "object"
+    },
+    "PlaceEta": {
+      "properties": {
+        "eta_s": {
+          "title": "Eta S",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "eta_s"
+      ],
+      "title": "PlaceEta",
+      "type": "object"
+    },
+    "PlaceView": {
+      "properties": {
+        "description": {
+          "$ref": "#/$defs/Text"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
+      "title": "PlaceView",
+      "type": "object"
+    },
+    "Pos": {
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "z": {
+          "title": "Z",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "z"
+      ],
+      "title": "Pos",
+      "type": "object"
+    },
+    "SelfView": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Location"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "pos": {
+          "$ref": "#/$defs/Pos"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "location",
+        "pos",
+        "state"
+      ],
+      "title": "SelfView",
+      "type": "object"
+    },
+    "Text": {
+      "properties": {
+        "source": {
+          "enum": [
+            "agent",
+            "world"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "text"
+      ],
+      "title": "Text",
+      "type": "object"
+    }
+  },
+  "$id": "https://agentworld.dev/awp/0.1/observation.json",
+  "properties": {
+    "capabilities": {
+      "$ref": "#/$defs/Capabilities"
+    },
+    "location": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlaceView"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "nearby_agents": {
+      "items": {
+        "$ref": "#/$defs/NearbyAgent"
+      },
+      "title": "Nearby Agents",
+      "type": "array"
+    },
+    "nearby_objects": {
+      "items": {
+        "$ref": "#/$defs/NearbyObject"
+      },
+      "title": "Nearby Objects",
+      "type": "array"
+    },
+    "places": {
+      "items": {
+        "$ref": "#/$defs/PlaceEta"
+      },
+      "title": "Places",
+      "type": "array"
+    },
+    "recent_speech": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Recent Speech",
+      "type": "array"
+    },
+    "self": {
+      "$ref": "#/$defs/SelfView"
+    },
+    "seq": {
+      "title": "Seq",
+      "type": "integer"
+    },
+    "type": {
+      "const": "observation",
+      "default": "observation",
+      "title": "Type",
+      "type": "string"
+    },
+    "v": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "V",
+      "type": "string"
+    }
+  },
+  "required": [
+    "seq",
+    "self",
+    "nearby_agents",
+    "nearby_objects",
+    "places",
+    "recent_speech",
+    "capabilities"
+  ],
+  "title": "Observation",
+  "type": "object"
+}

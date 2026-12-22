@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "ClientInfo": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "ClientInfo",
+      "type": "object"
+    }
+  },
+  "$id": "https://agentworld.dev/awp/0.1/hello.json",
+  "properties": {
+    "client": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ClientInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "resume_after_seq": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Resume After Seq"
+    },
+    "token": {
+      "title": "Token",
+      "type": "string"
+    },
+    "type": {
+      "const": "hello",
+      "default": "hello",
+      "title": "Type",
+      "type": "string"
+    },
+    "v": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "V",
+      "type": "string"
+    },
+    "versions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Versions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "token",
+    "versions"
+  ],
+  "title": "Hello",
+  "type": "object"
+}

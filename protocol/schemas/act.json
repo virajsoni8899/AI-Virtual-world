@@ -1,0 +1,48 @@
+{
+  "$id": "https://agentworld.dev/awp/0.1/act.json",
+  "properties": {
+    "action": {
+      "enum": [
+        "move",
+        "stop",
+        "look",
+        "inspect",
+        "say",
+        "emote",
+        "interact",
+        "wait"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "action_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Action Id",
+      "type": "string"
+    },
+    "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+    },
+    "type": {
+      "const": "act",
+      "default": "act",
+      "title": "Type",
+      "type": "string"
+    },
+    "v": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "V",
+      "type": "string"
+    }
+  },
+  "required": [
+    "action_id",
+    "action"
+  ],
+  "title": "Act",
+  "type": "object"
+}
