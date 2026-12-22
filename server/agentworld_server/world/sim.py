@@ -10,14 +10,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-from awp.actions import SAY_MAX_CHARS
+from awp.actions import EMOTE_KINDS, SAY_MAX_CHARS
 
 from .city import City
 from .graph import WalkGraph
 from .speech import HeardBuffer, contains_url
 
 AckStatus = Literal["accepted", "rejected", "duplicate"]
-Activity = Literal["idle", "walking"]
+Activity = Literal["idle", "walking", "sitting"]
 
 PERCEPTION_RADIUS_M = 20.0
 ACTIONS = ("move", "stop", "look", "say", "emote", "wait")
@@ -27,6 +27,8 @@ SAY_WINDOW_S = 60.0
 SPEECH_MEMORY_S = 60.0
 SPEECH_MEMORY_LINES = 10
 TALKING_TO_S = 30.0
+EMOTE_SHOWN_S = 10.0
+SIT_RANGE_M = 1.5
 EPS = 1e-9
 
 
@@ -107,6 +109,8 @@ class _Agent:
     heard: HeardBuffer = field(default_factory=lambda: HeardBuffer(SPEECH_MEMORY_LINES))
     say_ticks: deque[int] = field(default_factory=deque)
     talking_to: tuple[str, int] | None = None  # (addressee, tick)
+    seat: str | None = None
+    emote: tuple[str, int] | None = None  # (kind, tick)
 
 
 class _Reject(Exception):
@@ -138,6 +142,7 @@ class World:
         self.max_seen_per_agent = max_seen_per_agent
         self._seen: dict[str, OrderedDict[str, None]] = {}
         self._looks: list[str] = []
+        self._seats: dict[str, str] = {}  # seat object id -> agent id
         self._place_by_node: dict[str, str] = {}
         for p in sorted(city.places.values(), key=lambda p: p.id):
             self._place_by_node.setdefault(p.anchor, p.id)
@@ -224,7 +229,7 @@ class World:
             a.z,
             a.node,
             a.place,
-            "walking" if a.move else "idle",
+            self._state(a),
             tuple(a.move.node_path) if a.move else (),
         )
 
@@ -249,8 +254,9 @@ class World:
                         "id": o.id,
                         "name": o.name,
                         "distance_m": round(d, 1),
-                        "state": "walking" if o.move else "idle",
+                        "state": self._state(o),
                         "talking_to": self._talking_to(o),
+                        "emote": self._recent_emote(o),
                     }
                 )
         nearby_objects = []
@@ -282,7 +288,7 @@ class World:
                 "name": a.name,
                 "location": a.place,
                 "pos": {"x": round(a.x, 2), "z": round(a.z, 2)},
-                "state": "walking" if a.move else "idle",
+                "state": self._state(a),
             },
             "location": location,
             "nearby_agents": nearby_agents,
@@ -304,8 +310,10 @@ class World:
                 "x": round(a.x, 3),
                 "z": round(a.z, 3),
                 "place": a.place,
-                "activity": "walking" if a.move else "idle",
+                "activity": self._state(a),
             }
+            if a.seat:
+                entry["seat"] = a.seat
             if a.move:
                 elapsed = (self.tick - a.move.start_tick) * self.tick_s
                 entry["path"] = [list(p) for p in a.move.points]
@@ -325,6 +333,16 @@ class World:
 
     def _ticks(self, seconds: float) -> int:
         return round(seconds / self.tick_s)
+
+    def _state(self, a: _Agent) -> Activity:
+        if a.seat:
+            return "sitting"
+        return "walking" if a.move else "idle"
+
+    def _recent_emote(self, a: _Agent) -> str | None:
+        if a.emote and self.tick - a.emote[1] <= self._ticks(EMOTE_SHOWN_S):
+            return a.emote[0]
+        return None
 
     def _talking_to(self, a: _Agent) -> str | None:
         if a.talking_to and self.tick - a.talking_to[1] <= self._ticks(TALKING_TO_S):
@@ -369,6 +387,8 @@ class World:
             return []
         if intent.action == "say":
             return self._say(a, intent.params)
+        if intent.action == "emote":
+            return self._emote(a, intent.params)
         raise _Reject("INVALID_PARAMS", f"action {intent.action!r} is not available yet")
 
     def _resolve(self, target: str) -> tuple[str, str | None]:
@@ -399,11 +419,12 @@ class World:
             n = self.city.nodes[nid]
             if math.hypot(n.x - points[-1][0], n.z - points[-1][1]) > EPS:
                 points.append((n.x, n.z))
+        pre = self._stand_up(a)  # walking away from a bench stands you up first
         a.move = None
         if len(points) == 1:  # already there
             a.node, a.place = goal, goal_place
             data = {"at": goal, "place": goal_place, "x": round(a.x, 3), "z": round(a.z, 3)}
-            return [self._event("arrived", a.id, goal_place, data)]
+            return [*pre, self._event("arrived", a.id, goal_place, data)]
         cum = [0.0]
         for (x1, z1), (x2, z2) in zip(points, points[1:], strict=False):
             cum.append(cum[-1] + math.hypot(x2 - x1, z2 - z1))
@@ -413,6 +434,7 @@ class World:
         from_place = a.place
         a.node, a.place = None, None
         return [
+            *pre,
             self._event(
                 "move_started",
                 a.id,
@@ -423,7 +445,7 @@ class World:
                     "node_path": node_path,
                     "eta_s": round(total_ticks * self.tick_s, 2),
                 },
-            )
+            ),
         ]
 
     def _stop(self, a: _Agent) -> list[WorldEvent]:
@@ -544,3 +566,45 @@ class World:
                 personal,
             )
         ]
+
+    def _stand_up(self, a: _Agent) -> list[WorldEvent]:
+        if a.seat is None:
+            return []
+        seat, a.seat = a.seat, None
+        self._seats.pop(seat, None)
+        a.emote = ("stand", self.tick)
+        return [self._event("emoted", a.id, a.place, {"kind": "stand", "seat": seat})]
+
+    def _emote(self, a: _Agent, params: dict[str, Any]) -> list[WorldEvent]:
+        kind = params.get("kind")
+        if kind not in EMOTE_KINDS:
+            raise _Reject("INVALID_PARAMS", f"emote kind must be one of {', '.join(EMOTE_KINDS)}")
+        if kind == "stand":
+            if a.seat is None:
+                raise _Reject("INVALID_PARAMS", "you are not sitting")
+            return self._stand_up(a)
+        if kind == "sit":
+            if a.seat is not None:
+                raise _Reject("INVALID_PARAMS", "you are already sitting")
+            benches = sorted(
+                (math.hypot(n.x - a.x, n.z - a.z), o.id, n)
+                for o in self.city.objects.values()
+                if o.kind == "bench"
+                for n in [self.city.nodes[o.node]]
+            )
+            near = [b for b in benches if b[0] <= SIT_RANGE_M]
+            if not near:
+                raise _Reject("OUT_OF_RANGE", "no bench within 1.5 m")
+            free = [b for b in near if b[1] not in self._seats]
+            if not free:
+                raise _Reject("SEAT_TAKEN", "that bench is taken")
+            _, seat, node = free[0]
+            a.move = None
+            a.x, a.z, a.node = node.x, node.z, node.id
+            a.place = a.place or self._place_by_node.get(node.id)
+            a.seat = seat
+            self._seats[seat] = a.id
+            a.emote = ("sit", self.tick)
+            return [self._event("emoted", a.id, a.place, {"kind": "sit", "seat": seat})]
+        a.emote = (str(kind), self.tick)
+        return [self._event("emoted", a.id, a.place, {"kind": kind})]
