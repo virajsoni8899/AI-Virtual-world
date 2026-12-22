@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { positionAt, useWorld, type AgentView } from "./world";
+import { bubbleMs, positionAt, useWorld, type AgentView } from "./world";
 
 const snapshot = {
   type: "snapshot",
@@ -39,7 +39,7 @@ describe("world store", () => {
   it("interpolates half way along the path", () => {
     const a: AgentView = {
       id: "agt_1", name: "Wren", x: 0, z: 0, place: null, activity: "walking",
-      path: [[0, 0], [10, 0]], startedAt: 0, etaS: 10,
+      path: [[0, 0], [10, 0]], startedAt: 0, etaS: 10, speech: null, emote: null, lastSaid: [],
     };
     expect(positionAt(a, 5000)).toEqual({ x: 5, z: 0 });
     expect(positionAt(a, 99_000)).toEqual({ x: 10, z: 0 });
@@ -48,7 +48,7 @@ describe("world store", () => {
   it("interpolates across segments by distance", () => {
     const a: AgentView = {
       id: "agt_1", name: "Wren", x: 0, z: 0, place: null, activity: "walking",
-      path: [[0, 0], [10, 0], [10, 10]], startedAt: 0, etaS: 20,
+      path: [[0, 0], [10, 0], [10, 10]], startedAt: 0, etaS: 20, speech: null, emote: null, lastSaid: [],
     };
     expect(positionAt(a, 15_000)).toEqual({ x: 10, z: 5 });
   });
@@ -114,5 +114,67 @@ describe("world store", () => {
   it("seeds the feed with who is online when a snapshot arrives", () => {
     useWorld.getState().applySnapshot(snapshot);
     expect(useWorld.getState().feed.map((f) => f.text)).toEqual(["Wren is in the city"]);
+  });
+
+  describe("talking", () => {
+    const two = {
+      type: "snapshot",
+      seq: 1,
+      agents: [
+        { id: "agt_1", name: "Wren", x: 0, z: 0, place: null, activity: "idle" },
+        { id: "agt_2", name: "Ilex", x: 7, z: 0, place: null, activity: "idle" },
+      ],
+    };
+    const said = (seq: number, text: string, to?: string) => ({
+      type: "event",
+      seq,
+      at: "",
+      event: "said",
+      data: { agent: "agt_1", name: "Wren", text: { source: "agent", text }, ...(to ? { to } : {}) },
+    });
+
+    it("bubbleMs scales with length", () => {
+      expect(bubbleMs("hi")).toBe(4000);
+      expect(bubbleMs("x".repeat(100))).toBe(6000);
+    });
+
+    it("said shows a bubble, remembers the line and writes the feed", () => {
+      useWorld.getState().applySnapshot(two);
+      useWorld.getState().applyEvent(said(2, "hi", "agt_2"), 1000);
+      const a = useWorld.getState().agents["agt_1"];
+      expect(a.speech).toEqual({ text: "hi", to: "agt_2", until: 5000 });
+      expect(a.lastSaid).toEqual(["hi"]);
+      expect(useWorld.getState().feed[0].text).toBe('Wren → Ilex: "hi"');
+    });
+
+    it("unaddressed speech has no arrow and lastSaid keeps 5", () => {
+      useWorld.getState().applySnapshot(two);
+      for (let i = 0; i < 7; i++) useWorld.getState().applyEvent(said(2 + i, `l${i}`), 0);
+      expect(useWorld.getState().feed[0].text).toBe('Wren: "l6"');
+      expect(useWorld.getState().agents["agt_1"].lastSaid).toEqual(["l6", "l5", "l4", "l3", "l2"]);
+    });
+
+    it("emotes set a short-lived emote, sit and stand change activity", () => {
+      useWorld.getState().applySnapshot(two);
+      const emote = (seq: number, kind: string) => ({
+        type: "event", seq, at: "", event: "emoted", data: { agent: "agt_2", kind },
+      });
+      useWorld.getState().applyEvent(emote(2, "wave"), 0);
+      expect(useWorld.getState().agents["agt_2"].emote).toEqual({ kind: "wave", until: 2500 });
+      expect(useWorld.getState().feed[0].text).toBe("Ilex waves");
+      useWorld.getState().applyEvent(emote(3, "sit"), 0);
+      expect(useWorld.getState().agents["agt_2"].activity).toBe("sitting");
+      expect(useWorld.getState().feed[0].text).toBe("Ilex sits down");
+      useWorld.getState().applyEvent(emote(4, "stand"), 0);
+      expect(useWorld.getState().agents["agt_2"].activity).toBe("idle");
+    });
+
+    it("a sitting agent from the snapshot stays sitting", () => {
+      useWorld.getState().applySnapshot({
+        ...two,
+        agents: [{ ...two.agents[0], activity: "sitting" }],
+      });
+      expect(useWorld.getState().agents["agt_1"].activity).toBe("sitting");
+    });
   });
 });

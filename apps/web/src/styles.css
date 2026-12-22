@@ -100,3 +100,21 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 .map2d-place { fill: #c9c4b8; font-size: 2.6px; text-anchor: middle; }
 .map2d-agent { stroke: #14161e; stroke-width: 0.4; }
 .map2d-name { fill: #ffffff; font-size: 2.2px; text-anchor: middle; font-weight: 600; }
+
+.above-head { display: flex; flex-direction: column; align-items: center; gap: 4px; transform: translateY(-50%); }
+.bubble {
+  max-width: 220px; padding: 7px 11px; border-radius: 14px; font-size: 12.5px; line-height: 1.35;
+  color: #1d1f27; background: #fffdf8; box-shadow: 0 4px 14px rgba(0,0,0,0.28);
+  position: relative; white-space: normal; text-align: left; animation: pop 0.18s ease-out;
+}
+.bubble::after {
+  content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%);
+  border: 6px solid transparent; border-top-color: #fffdf8; border-bottom: 0;
+}
+.bubble-to { font-size: 10.5px; font-weight: 700; color: #c26a2c; margin-bottom: 2px; }
+.emote-icon { font-size: 22px; animation: pop 0.25s ease-out; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.35)); }
+@keyframes pop { from { transform: scale(0.6); opacity: 0; } }
+.said { margin-top: 12px; }
+.said h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }
+.said ul { margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.5; }
+.said li { padding: 3px 0; border-top: 1px solid var(--border); }

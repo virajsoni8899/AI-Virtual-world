@@ -1,8 +1,8 @@
 import { Html } from "@react-three/drei";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Group, Mesh } from "three";
-import { positionAt, type AgentView } from "../../store/world";
+import { positionAt, useWorld, type AgentView } from "../../store/world";
 import { appearanceFor, facing, walkPose } from "./appearance";
 
 const STRIDE = 1.6; // radians of walk phase per metre
@@ -25,7 +25,24 @@ function Limb({ length, radius, color, children }: { length: number; radius: num
   );
 }
 
+const EMOTE_ICON: Record<string, string> = { wave: "👋", nod: "🙂", laugh: "😂", cheer: "🎉", shrug: "🤷" };
+
+/** True until `until` (performance.now() ms), re-rendering once when it expires. */
+function useUntil(until: number | undefined): boolean {
+  const [, bump] = useState(0);
+  const left = until === undefined ? 0 : until - performance.now();
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = setTimeout(() => bump((n) => n + 1), left + 20);
+    return () => clearTimeout(t);
+  }, [until, left]);
+  return left > 0;
+}
+
 export function Character({ agent, selected, onSelect }: Props) {
+  const showSpeech = useUntil(agent.speech?.until);
+  const showEmote = useUntil(agent.emote?.until);
+  const addressee = useWorld((s) => (agent.speech?.to ? s.agents[agent.speech.to]?.name : undefined));
   const look = useMemo(() => appearanceFor(agent.id), [agent.id]);
   const root = useRef<Group>(null);
   const body = useRef<Group>(null);
@@ -61,6 +78,13 @@ export function Character({ agent, selected, onSelect }: Props) {
     }
     s.amount += ((walking ? 1 : 0) - s.amount) * Math.min(1, dt * 8);
     const pose = walkPose(s.phase, s.amount);
+    const sitting = agent.activity === "sitting";
+    if (sitting) {
+      pose.leftThigh = pose.rightThigh = -1.4;
+      pose.leftShin = pose.rightShin = 1.4;
+      pose.leftArm = pose.rightArm = -0.3;
+      pose.bob = -0.45;
+    }
     const breathe = Math.sin(clock.elapsedTime * 1.6 + look.height * 10) * 0.008;
 
     root.current?.position.set(x, 0.16, z);
@@ -166,9 +190,20 @@ export function Character({ agent, selected, onSelect }: Props) {
         </group>
       </group>
       <Html position={[0, 2.15 * look.height, 0]} center zIndexRange={[10, 0]} pointerEvents="none">
-        <div className={selected ? "nametag selected" : "nametag"}>
-          <span className={agent.activity === "walking" ? "dot walking" : "dot"} />
-          {agent.name}
+        <div className="above-head">
+          {showSpeech && agent.speech && (
+            <div className="bubble">
+              {addressee && <div className="bubble-to">→ {addressee}</div>}
+              {agent.speech.text}
+            </div>
+          )}
+          {showEmote && agent.emote && EMOTE_ICON[agent.emote.kind] && (
+            <div className="emote-icon">{EMOTE_ICON[agent.emote.kind]}</div>
+          )}
+          <div className={selected ? "nametag selected" : "nametag"}>
+            <span className={agent.activity === "walking" ? "dot walking" : "dot"} />
+            {agent.name}
+          </div>
         </div>
       </Html>
     </group>

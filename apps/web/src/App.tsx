@@ -31,11 +31,21 @@ function AgentCard() {
         <dt>Status</dt>
         <dd>
           <span className={agent.activity === "walking" ? "dot walking" : "dot"} />
-          {agent.activity === "walking" ? "Walking" : "Idle"}
+          {agent.activity === "walking" ? "Walking" : agent.activity === "sitting" ? "Sitting" : "Idle"}
         </dd>
         <dt>Location</dt>
         <dd>{place ?? (agent.activity === "walking" ? "On the move" : "Out and about")}</dd>
       </dl>
+      {agent.lastSaid.length > 0 && (
+        <div className="said">
+          <h3>Recently said</h3>
+          <ul>
+            {agent.lastSaid.map((line, i) => (
+              <li key={i}>“{line}”</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="hint">Camera is following this agent. Click empty space to stop.</p>
     </aside>
   );

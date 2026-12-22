@@ -8,10 +8,35 @@ export interface AgentView {
   x: number;
   z: number;
   place: string | null;
-  activity: "idle" | "walking";
+  activity: "idle" | "walking" | "sitting";
   path: Pt[];
   startedAt: number; // ms, client clock
   etaS: number;
+  speech: { text: string; to: string | null; until: number } | null;
+  emote: { kind: string; until: number } | null;
+  lastSaid: string[]; // newest first, max 5
+}
+
+const EMOTE_MS = 2500;
+const LAST_SAID_MAX = 5;
+const EMOTE_VERB: Record<string, string> = {
+  wave: "waves",
+  nod: "nods",
+  laugh: "laughs",
+  cheer: "cheers",
+  shrug: "shrugs",
+  sit: "sits down",
+  stand: "stands up",
+};
+
+/** How long a speech bubble stays up. */
+export function bubbleMs(text: string): number {
+  return Math.max(4000, 60 * text.length);
+}
+
+function speechText(data: Record<string, unknown>): string {
+  const t = data.text as { text?: unknown } | undefined;
+  return typeof t?.text === "string" ? t.text : "";
 }
 
 export interface CityMap {
@@ -112,6 +137,12 @@ function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap 
       return e.data.place ? `${who} arrived at ${placeName(map, e.data.place)}` : `${who} stopped walking`;
     case "stopped":
       return `${who} stopped`;
+    case "said": {
+      const to = typeof e.data.to === "string" ? agents[e.data.to]?.name : undefined;
+      return to ? `${who} → ${to}: "${speechText(e.data)}"` : `${who}: "${speechText(e.data)}"`;
+    }
+    case "emoted":
+      return `${who} ${EMOTE_VERB[String(e.data.kind)] ?? String(e.data.kind)}`;
     default:
       return null;
   }
@@ -142,10 +173,13 @@ export const useWorld = create<WorldState>((set, get) => ({
         x: a.x,
         z: a.z,
         place: a.place,
-        activity: walking ? "walking" : "idle",
+        activity: walking ? "walking" : a.activity === "sitting" ? "sitting" : "idle",
         path: walking ? a.path! : [],
         startedAt: nowMs - (a.elapsed_s ?? 0) * 1000,
         etaS: a.eta_s ?? 0,
+        speech: null,
+        emote: null,
+        lastSaid: [],
       };
     }
     // A fresh snapshot starts a fresh feed: say who is already here so it never looks empty.
@@ -173,6 +207,9 @@ export const useWorld = create<WorldState>((set, get) => ({
           path: [],
           startedAt: nowMs,
           etaS: 0,
+          speech: null,
+          emote: null,
+          lastSaid: [],
         };
         break;
       case "move_started":
@@ -207,6 +244,23 @@ export const useWorld = create<WorldState>((set, get) => ({
             activity: "idle",
             path: [],
           };
+        }
+        break;
+      case "said":
+        if (current) {
+          const text = speechText(e.data);
+          agents[id] = {
+            ...current,
+            speech: { text, to: typeof e.data.to === "string" ? e.data.to : null, until: nowMs + bubbleMs(text) },
+            lastSaid: [text, ...current.lastSaid].slice(0, LAST_SAID_MAX),
+          };
+        }
+        break;
+      case "emoted":
+        if (current) {
+          const kind = String(e.data.kind);
+          const activity = kind === "sit" ? "sitting" : kind === "stand" ? "idle" : current.activity;
+          agents[id] = { ...current, activity, emote: { kind, until: nowMs + EMOTE_MS } };
         }
         break;
     }
