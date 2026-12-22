@@ -1,121 +1,155 @@
-import { Billboard, OrbitControls, Text } from "@react-three/drei";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Html, OrbitControls, Sky } from "@react-three/drei";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Bloom, EffectComposer, N8AO, Vignette } from "@react-three/postprocessing";
 import { useMemo, useRef } from "react";
-import type { Group } from "three";
-import { positionAt, useWorld, type AgentView, type CityMap } from "../store/world";
-import { agentColor } from "./colors";
+import * as THREE from "three";
+import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { positionAt, useWorld, type CityMap } from "../store/world";
+import { Buildings } from "./scene/Buildings";
+import { Character } from "./scene/Character";
+import { buildLayout } from "./scene/layout";
+import { Bush, Car, CityObjects, Fountain, Lamp, Pond, Tree } from "./scene/Props";
+import { Ground, Plaza, Streets } from "./scene/Streets";
 
-const BUILDING_COLORS = ["#e8d9c4", "#d9c2a7", "#c9d6df", "#e3c9c9", "#d6e2c9"];
+const SUN = new THREE.Vector3(70, 55, 35);
 
-function Streets({ map }: { map: CityMap }) {
-  const nodes = useMemo(() => new Map(map.nodes.map((n) => [n.id, n])), [map]);
-  return (
-    <group>
-      {map.edges.map(([a, b]) => {
-        const na = nodes.get(a)!;
-        const nb = nodes.get(b)!;
-        const len = Math.hypot(nb.x - na.x, nb.z - na.z);
-        const angle = Math.atan2(nb.z - na.z, nb.x - na.x);
-        return (
-          <mesh
-            key={`${a}-${b}`}
-            position={[(na.x + nb.x) / 2, 0.02, (na.z + nb.z) / 2]}
-            rotation={[-Math.PI / 2, 0, -angle]}
-            receiveShadow
-          >
-            <planeGeometry args={[len + 3, 3]} />
-            <meshStandardMaterial color="#b9b2a6" />
-          </mesh>
-        );
-      })}
-    </group>
-  );
-}
-
-function Buildings({ map }: { map: CityMap }) {
-  return (
-    <group>
-      {map.buildings.map((b, i) => (
-        <mesh key={b.id} position={[b.x, b.h / 2, b.z]} castShadow receiveShadow>
-          <boxGeometry args={[b.w, b.h, b.d]} />
-          <meshStandardMaterial color={b.place ? "#f2b880" : BUILDING_COLORS[i % BUILDING_COLORS.length]} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function Places({ map }: { map: CityMap }) {
-  const nodes = useMemo(() => new Map(map.nodes.map((n) => [n.id, n])), [map]);
+function PlaceLabels({ map }: { map: CityMap }) {
+  const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   return (
     <group>
       {map.places.map((p) => {
         const n = nodes.get(p.anchor)!;
         return (
-          <Billboard key={p.id} position={[n.x, p.indoor ? 11 : 4, n.z]}>
-            <Text fontSize={1.6} color="#2b2d42" outlineWidth={0.08} outlineColor="#fdf6ec">
-              {p.name}
-            </Text>
-          </Billboard>
+          <Html key={p.id} position={[n.x, p.indoor ? 12 : 5, n.z]} center zIndexRange={[5, 0]} pointerEvents="none">
+            <div className="placetag">{p.name}</div>
+          </Html>
         );
       })}
     </group>
   );
 }
 
-function Avatar({ agent }: { agent: AgentView }) {
-  const ref = useRef<Group>(null);
-  useFrame(() => {
-    const { x, z } = positionAt(agent, performance.now());
-    ref.current?.position.set(x, 0, z);
-  });
-  const color = agentColor(agent.id);
+function Park() {
+  const trees = useMemo(
+    () => [
+      [-36, 34], [-24, 34], [-36, 21], [-25, 21], [-33, 24.5], [-27, 37.5], [-37.5, 29], [-22.5, 29],
+    ],
+    [],
+  );
   return (
-    <group ref={ref}>
-      <mesh position={[0, 0.9, 0]} castShadow>
-        <capsuleGeometry args={[0.4, 1, 6, 12]} />
-        <meshStandardMaterial color={color} />
-      </mesh>
-      <Billboard position={[0, 2.3, 0]}>
-        <Text fontSize={0.6} color="#ffffff" outlineWidth={0.05} outlineColor="#1d1d1d">
-          {agent.name}
-        </Text>
-      </Billboard>
+    <group>
+      {trees.map(([x, z], i) => (
+        <Tree key={i} x={x} z={z} seed={i * 5 + 3} scale={1.15} />
+      ))}
+      {[
+        [-33, 31], [-26.5, 31.5], [-30, 23.5],
+      ].map(([x, z], i) => (
+        <Bush key={i} x={x} z={z} seed={i} />
+      ))}
+      <Pond x={-34.5} z={36} r={1.8} />
     </group>
   );
+}
+
+/** Keeps the camera trained on the selected agent, preserving the user's angle and zoom. */
+function FollowCamera({ controls }: { controls: React.RefObject<OrbitControlsImpl | null> }) {
+  const { camera } = useThree();
+  const target = useMemo(() => new THREE.Vector3(), []);
+  useFrame((_, dt) => {
+    const { selected, agents } = useWorld.getState();
+    const c = controls.current;
+    const a = selected ? agents[selected] : undefined;
+    if (!c || !a) return;
+    const { x, z } = positionAt(a, performance.now());
+    target.set(x, 1, z);
+    const delta = target.clone().sub(c.target).multiplyScalar(Math.min(1, dt * 4));
+    c.target.add(delta);
+    camera.position.add(delta);
+    c.update();
+  });
+  return null;
 }
 
 export function CityScene3D() {
   const map = useWorld((s) => s.map);
   const agents = useWorld((s) => s.agents);
-  if (!map) return null;
+  const selected = useWorld((s) => s.selected);
+  const setSelected = useWorld((s) => s.setSelected);
+  const layout = useMemo(() => (map ? buildLayout(map) : null), [map]);
+  const controls = useRef<OrbitControlsImpl>(null);
+  if (!map || !layout) return null;
+  const plaza = map.places.find((p) => p.id === "loc:plaza");
+  const square = map.places.find((p) => p.id === "loc:square");
+  const node = (id?: string) => map.nodes.find((n) => n.id === id);
+  const plazaNode = node(plaza?.anchor);
+  const squareNode = node(square?.anchor);
+
   return (
-    <Canvas shadows camera={{ position: [55, 60, 75], fov: 45 }}>
-      <color attach="background" args={["#f6d8b8"]} />
-      <fog attach="fog" args={["#f6d8b8", 120, 260]} />
-      <hemisphereLight args={["#fff1dc", "#6b8f71", 0.7]} />
+    <Canvas
+      shadows="soft"
+      dpr={[1, 2]}
+      camera={{ position: [48, 42, 62], fov: 42, near: 0.5, far: 600 }}
+      gl={{ antialias: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+      onPointerMissed={() => setSelected(null)}
+    >
+      <Sky sunPosition={SUN} turbidity={6} rayleigh={1.2} mieCoefficient={0.006} mieDirectionalG={0.85} />
+      <fog attach="fog" args={["#e8d9c6", 140, 320]} />
+      <hemisphereLight args={["#fff4e0", "#5f7d4f", 0.65]} />
       <directionalLight
-        position={[60, 80, 30]}
-        intensity={1.6}
-        color="#ffd6a5"
+        position={SUN}
+        intensity={2.6}
+        color="#ffe2b8"
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-80}
-        shadow-camera-right={80}
-        shadow-camera-top={80}
-        shadow-camera-bottom={-80}
+        shadow-mapSize={[4096, 4096]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.04}
+        shadow-camera-left={-85}
+        shadow-camera-right={85}
+        shadow-camera-top={85}
+        shadow-camera-bottom={-85}
+        shadow-camera-far={300}
       />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[map.size_m + 20, map.size_m + 20]} />
-        <meshStandardMaterial color="#9dbf8f" />
-      </mesh>
-      <Streets map={map} />
-      <Buildings map={map} />
-      <Places map={map} />
-      {Object.values(agents).map((a) => (
-        <Avatar key={a.id} agent={a} />
+      <Ground map={map} />
+      <Streets layout={layout} />
+      {plazaNode && (
+        <>
+          <Plaza x={plazaNode.x} z={plazaNode.z} size={15} />
+          <Fountain x={plazaNode.x + 4} z={plazaNode.z + 4} />
+        </>
+      )}
+      {squareNode && <Plaza x={squareNode.x} z={squareNode.z} size={12} color="#cfc8d6" />}
+      <Buildings map={map} buildings={layout.buildings} />
+      {layout.trees.map((t) => (
+        <Tree key={t.seed} x={t.x} z={t.z} seed={t.seed} />
       ))}
-      <OrbitControls maxPolarAngle={Math.PI / 2.2} minDistance={15} maxDistance={200} />
+      {layout.lamps.map((l) => (
+        <Lamp key={l.seed} {...l} />
+      ))}
+      {layout.cars.map((c) => (
+        <Car key={c.seed} {...c} />
+      ))}
+      <Park />
+      <CityObjects map={map} />
+      <PlaceLabels map={map} />
+      {Object.values(agents).map((a) => (
+        <Character key={a.id} agent={a} selected={a.id === selected} onSelect={setSelected} />
+      ))}
+      <FollowCamera controls={controls} />
+      <OrbitControls
+        ref={controls}
+        makeDefault
+        enableDamping
+        dampingFactor={0.08}
+        maxPolarAngle={Math.PI / 2.15}
+        minDistance={6}
+        maxDistance={180}
+        target={[0, 0, 0]}
+      />
+      <EffectComposer multisampling={4}>
+        <N8AO aoRadius={2.5} intensity={2.2} distanceFalloff={1} />
+        <Bloom luminanceThreshold={0.9} intensity={0.35} mipmapBlur />
+        <Vignette offset={0.25} darkness={0.45} />
+      </EffectComposer>
     </Canvas>
   );
 }

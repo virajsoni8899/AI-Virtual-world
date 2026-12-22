@@ -1,45 +1,98 @@
 :root {
   color-scheme: dark;
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --panel: rgba(20, 22, 30, 0.82);
+  --panel: rgba(18, 20, 28, 0.72);
+  --panel-solid: #161922;
   --border: rgba(255, 255, 255, 0.1);
-  --text: #f1ede6;
-  --muted: #9a9aa5;
+  --text: #f4f1ea;
+  --muted: #a3a3ad;
   --accent: #f4a259;
+  --live: #5ee3a1;
 }
 
 * { box-sizing: border-box; }
-html, body, #root { margin: 0; height: 100%; background: #14161e; color: var(--text); }
+html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--text); }
 
 .app { display: flex; flex-direction: column; height: 100%; }
 
 .topbar {
-  display: flex; align-items: center; gap: 16px; padding: 10px 18px;
-  background: var(--panel); border-bottom: 1px solid var(--border); z-index: 2;
+  display: flex; align-items: center; gap: 18px; padding: 10px 20px;
+  background: var(--panel-solid); border-bottom: 1px solid var(--border); z-index: 20;
 }
-.brand { font-weight: 700; letter-spacing: 0.02em; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.01em; font-size: 15px; }
+.logo {
+  width: 22px; height: 22px; border-radius: 7px;
+  background: conic-gradient(from 200deg, #f4a259, #e76f51, #2a9d8f, #457b9d, #f4a259);
+  box-shadow: 0 0 12px rgba(244, 162, 89, 0.45);
+}
 .status { font-size: 13px; color: var(--muted); }
-.status.live::before { content: "●"; color: #6ee7a8; margin-right: 6px; }
-.count { font-size: 13px; color: var(--muted); }
-.toggle { margin-left: auto; display: flex; gap: 4px; }
-.toggle button {
-  background: transparent; color: var(--muted); border: 1px solid var(--border);
-  padding: 5px 12px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px;
+.status.live::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--live); margin-right: 7px; box-shadow: 0 0 8px var(--live);
+  animation: pulse 2s infinite;
 }
-.toggle button.on { color: #14161e; background: var(--accent); border-color: var(--accent); }
+@keyframes pulse { 50% { opacity: 0.45; } }
+.count { font-size: 13px; color: var(--muted); }
+.toggle { margin-left: auto; display: flex; background: rgba(255,255,255,0.05); border-radius: 9px; padding: 3px; }
+.toggle button {
+  background: transparent; color: var(--muted); border: 0; padding: 6px 14px;
+  border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500;
+}
+.toggle button.on { color: #17181d; background: var(--accent); }
 
-.stage { position: relative; flex: 1; min-height: 0; }
-.stage > canvas, .stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.stage > div:first-child, .stage > canvas, .stage > svg { position: absolute !important; inset: 0; width: 100%; height: 100%; }
 
 .feed {
-  position: absolute; left: 16px; bottom: 16px; width: 320px; max-height: 40%;
+  position: absolute; left: 16px; bottom: 16px; width: 330px; max-height: 38%;
   overflow: hidden; background: var(--panel); border: 1px solid var(--border);
-  border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(6px);
+  border-radius: 14px; padding: 12px 16px; backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.35);
 }
-.feed h2 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
-.feed ul { margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.6; }
+.feed h2, .card dt { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 600; }
+.feed ul { margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.7; }
+.feed li { animation: slide 0.35s ease-out; }
+@keyframes slide { from { opacity: 0; transform: translateY(6px); } }
 .feed .muted { color: var(--muted); }
 .error { padding: 24px; color: #ff8a8a; }
+
+.card {
+  position: absolute; right: 16px; top: 16px; width: 290px; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 16px; padding: 16px; backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.35); animation: slide 0.25s ease-out;
+}
+.card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.avatar {
+  width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 700; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.7);
+}
+.card-name { font-weight: 700; font-size: 16px; }
+.card-id { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+.close { margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 22px; cursor: pointer; }
+.card dl { display: grid; grid-template-columns: 1fr 2fr; gap: 6px 10px; margin: 0; font-size: 13px; }
+.card dt { margin: 0; align-self: center; }
+.card dd { margin: 0; display: flex; align-items: center; gap: 6px; }
+.hint { margin: 14px 0 0; font-size: 12px; color: var(--muted); }
+
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #9aa0a6; }
+.dot.walking { background: var(--live); box-shadow: 0 0 6px var(--live); }
+
+.nametag {
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  color: #fff; background: rgba(15, 17, 23, 0.72); border: 1px solid rgba(255,255,255,0.18);
+  backdrop-filter: blur(6px); user-select: none; transform: translateY(-4px);
+}
+.nametag.selected { background: var(--accent); color: #17181d; border-color: transparent; }
+.placetag {
+  padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; white-space: nowrap;
+  color: #2b2118; background: rgba(255, 248, 236, 0.88); box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+  user-select: none;
+}
+.controls-hint {
+  position: absolute; bottom: 18px; right: 18px; font-size: 12px; color: rgba(255,255,255,0.85);
+  background: rgba(15,17,23,0.55); padding: 6px 12px; border-radius: 999px; backdrop-filter: blur(6px);
+}
 
 .map2d { background: #1b1e28; }
 .map2d-street { stroke: #4b5063; stroke-width: 2.4; stroke-linecap: round; }

@@ -99,4 +99,20 @@ describe("world store", () => {
     const keys = useWorld.getState().feed.map((f) => f.key);
     expect(new Set(keys).size).toBe(keys.length);
   });
+
+  it("selects and clears an agent, and forgets it on reset", () => {
+    useWorld.getState().applySnapshot(snapshot);
+    useWorld.getState().setSelected("agt_1");
+    expect(useWorld.getState().selected).toBe("agt_1");
+    useWorld.getState().setSelected(null);
+    expect(useWorld.getState().selected).toBeNull();
+    useWorld.getState().setSelected("agt_1");
+    useWorld.getState().reset();
+    expect(useWorld.getState().selected).toBeNull();
+  });
+
+  it("seeds the feed with who is online when a snapshot arrives", () => {
+    useWorld.getState().applySnapshot(snapshot);
+    expect(useWorld.getState().feed.map((f) => f.text)).toEqual(["Wren is in the city"]);
+  });
 });

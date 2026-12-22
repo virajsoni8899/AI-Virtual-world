@@ -62,7 +62,9 @@ interface WorldState {
   seq: number;
   agents: Record<string, AgentView>;
   feed: FeedItem[];
+  selected: string | null;
   reset: () => void;
+  setSelected: (id: string | null) => void;
   setMap: (map: CityMap) => void;
   setConnected: (connected: boolean) => void;
   applySnapshot: (s: WireSnapshot, nowMs?: number) => void;
@@ -123,8 +125,10 @@ export const useWorld = create<WorldState>((set, get) => ({
   seq: 0,
   agents: {},
   feed: [],
+  selected: null,
 
-  reset: () => set({ map: null, connected: false, seq: 0, agents: {}, feed: [] }),
+  reset: () => set({ map: null, connected: false, seq: 0, agents: {}, feed: [], selected: null }),
+  setSelected: (selected) => set({ selected }),
   setMap: (map) => set({ map }),
   setConnected: (connected) => set({ connected }),
 
@@ -144,7 +148,11 @@ export const useWorld = create<WorldState>((set, get) => ({
         etaS: a.eta_s ?? 0,
       };
     }
-    set({ seq: s.seq, agents });
+    // A fresh snapshot starts a fresh feed: say who is already here so it never looks empty.
+    const feed = s.agents
+      .slice(0, FEED_MAX)
+      .map((a) => ({ key: ++feedCounter, seq: s.seq, text: `${a.name} is in the city` }));
+    set({ seq: s.seq, agents, feed });
   },
 
   applyEvent: (e, nowMs = now()) => {

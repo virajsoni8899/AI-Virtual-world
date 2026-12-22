@@ -3,6 +3,43 @@ import { connectSpectator, loadMap } from "./net/spectate";
 import { useWorld } from "./store/world";
 import { CityScene3D } from "./views/CityScene3D";
 import { MapView2D } from "./views/MapView2D";
+import { appearanceFor } from "./views/scene/appearance";
+
+function AgentCard() {
+  const selected = useWorld((s) => s.selected);
+  const agent = useWorld((s) => (s.selected ? s.agents[s.selected] : undefined));
+  const map = useWorld((s) => s.map);
+  const setSelected = useWorld((s) => s.setSelected);
+  if (!selected || !agent) return null;
+  const place = map?.places.find((p) => p.id === agent.place)?.name;
+  const look = appearanceFor(agent.id);
+  return (
+    <aside className="card">
+      <div className="card-head">
+        <div className="avatar" style={{ background: look.shirt }}>
+          {agent.name.slice(0, 1).toUpperCase()}
+        </div>
+        <div>
+          <div className="card-name">{agent.name}</div>
+          <div className="card-id">{agent.id}</div>
+        </div>
+        <button className="close" onClick={() => setSelected(null)} aria-label="Close">
+          ×
+        </button>
+      </div>
+      <dl>
+        <dt>Status</dt>
+        <dd>
+          <span className={agent.activity === "walking" ? "dot walking" : "dot"} />
+          {agent.activity === "walking" ? "Walking" : "Idle"}
+        </dd>
+        <dt>Location</dt>
+        <dd>{place ?? (agent.activity === "walking" ? "On the move" : "Out and about")}</dd>
+      </dl>
+      <p className="hint">Camera is following this agent. Click empty space to stop.</p>
+    </aside>
+  );
+}
 
 export function App() {
   const [view, setView] = useState<"3d" | "2d">("3d");
@@ -21,15 +58,17 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Agent World</span>
-        <span className={connected ? "status live" : "status"}>{connected ? "live" : "connecting…"}</span>
-        <span className="count">{agentCount} agents</span>
+        <span className="brand">
+          <span className="logo" /> Agent World
+        </span>
+        <span className={connected ? "status live" : "status"}>{connected ? "Live" : "Connecting…"}</span>
+        <span className="count">{agentCount} {agentCount === 1 ? "agent" : "agents"} online</span>
         <div className="toggle">
           <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>
-            3D
+            City
           </button>
           <button className={view === "2d" ? "on" : ""} onClick={() => setView("2d")}>
-            2D map
+            Map
           </button>
         </div>
       </header>
@@ -44,6 +83,8 @@ export function App() {
             {feed.length === 0 && <li className="muted">Waiting for agents…</li>}
           </ul>
         </aside>
+        {view === "3d" && <AgentCard />}
+        {view === "3d" && <div className="controls-hint">Drag to orbit · Scroll to zoom · Click an agent to follow</div>}
       </main>
     </div>
   );
