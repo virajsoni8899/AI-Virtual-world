@@ -25,9 +25,12 @@ export interface CityMap {
 }
 
 export interface FeedItem {
+  key: number; // client-side counter: seq can repeat after a server restart
   seq: number;
   text: string;
 }
+
+let feedCounter = 0;
 
 export interface WireEvent {
   type: string;
@@ -181,8 +184,10 @@ export const useWorld = create<WorldState>((set, get) => ({
       case "arrived":
       case "stopped":
         if (current) {
-          const end =
-            e.event === "arrived" && current.path.length
+          const hasPos = typeof e.data.x === "number" && typeof e.data.z === "number";
+          const end = hasPos
+            ? { x: Number(e.data.x), z: Number(e.data.z) }
+            : e.event === "arrived" && current.path.length
               ? { x: current.path[current.path.length - 1][0], z: current.path[current.path.length - 1][1] }
               : e.event === "stopped"
                 ? { x: Number(e.data.x), z: Number(e.data.z) }
@@ -198,7 +203,9 @@ export const useWorld = create<WorldState>((set, get) => ({
         break;
     }
     const text = describe(e, agents, state.map);
-    const feed = text ? [{ seq: e.seq, text }, ...state.feed].slice(0, FEED_MAX) : state.feed;
+    const feed = text
+      ? [{ key: ++feedCounter, seq: e.seq, text }, ...state.feed].slice(0, FEED_MAX)
+      : state.feed;
     set({ seq: e.seq, agents, feed });
   },
 }));

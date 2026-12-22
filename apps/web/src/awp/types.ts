@@ -27,6 +27,9 @@ export interface Ack {
 // act.json
 export interface Act {
   action: "move" | "stop" | "look" | "inspect" | "say" | "emote" | "interact" | "wait";
+  /**
+   * Client-generated ULID
+   */
   action_id: string;
   params?: {
     [k: string]: unknown;

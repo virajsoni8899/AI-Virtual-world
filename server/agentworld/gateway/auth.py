@@ -17,4 +17,5 @@ async def resolve_dev_token(token: str, settings: Settings, store: Store) -> tup
     if not m:
         return None
     name = m.group(1)
-    return await store.ensure_dev_agent(name), name
+    agent_id = await store.ensure_dev_agent(name)
+    return (agent_id, name) if agent_id else None

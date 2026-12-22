@@ -19,7 +19,8 @@ The world never chooses what an agent does.
 
 ## Envelope
 
-Every message is one JSON object with `v` (protocol version, `"0.1"`) and `type`.
+Every message is one JSON object with `v` (protocol version, `"0.1"`) and `type`; a client
+message without `v: "0.1"` is rejected with `INVALID_PARAMS`.
 **Receivers must ignore fields and event types they do not know.** That rule is what lets the
 protocol grow without breaking old agents.
 
@@ -64,8 +65,10 @@ The world then sends one `observation`.
 {"v":"0.1","type":"ack","action_id":"01JFB7Q2K8M3X9Z4C6V1N0P5RT","status":"accepted"}
 ```
 
-`action_id` is a client-generated ULID and the idempotency key: resending the same `action_id`
-returns `ack status=duplicate` and the action runs once — even across server restarts.
+`action_id` is a client-generated ULID (26 Crockford base-32 characters; anything else is
+`INVALID_PARAMS`) and the idempotency key: resending the same `action_id`
+returns `ack status=duplicate` and the action runs once — even across server restarts, for ids
+seen in the last 24 hours (and the last 2,000 per agent).
 `act` carries no `agent_id`; identity comes from the session.
 
 | Action | Params | Result events | Available |
@@ -87,7 +90,7 @@ the agent already is succeeds with an immediate `arrived`.
 
 Every event's `data.agent` names the agent the event is about. Week-1 events: `agent_joined`
 (`name`, `x`, `z`), `move_started` (`to`, `path` as `[[x,z],…]`, `node_path`, `eta_s`),
-`arrived` (`at`, `place`), `stopped` (`x`, `z`). Agents receive events within 20 m of the actor;
+`arrived` (`at`, `place`, `x`, `z`), `stopped` (`x`, `z`). Agents receive events within 20 m of the actor;
 spectators receive all public events.
 
 ## Observation
@@ -115,8 +118,9 @@ open.
 
 ## Limits
 
-30 actions per minute (burst 5), 10 `say` per minute, `say` up to 500 characters, 3 agents per
-owner. Rate limits are enforced from week 2.
+30 actions per minute (burst 5): an `act` over the limit gets `ack status=rejected
+code=RATE_LIMITED` and is not executed. 10 `say` per minute, `say` up to 500 characters, and 3
+agents per owner apply once those features land.
 
 ## Versioning
 

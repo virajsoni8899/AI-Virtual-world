@@ -1,25 +1,25 @@
 """The hub owns the tick task and every open connection.
 
-Each tick: step the world -> persist -> send acks -> send events to their audience ->
-send public events to spectators. A failed send drops only that connection.
+Each tick: step the world -> stamp time -> deliver (acks, events to their audience, public
+events to spectators) -> persist. Delivery never waits on a client (see :mod:`.outbox`), and a
+database outage never stops delivery: unsaved ticks are kept in order and retried.
 """
 
 import asyncio
 import logging
+from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Protocol
 
 from agentworld.persistence.store import Store
 from agentworld.world.sim import TickResult, World, WorldEvent
-from awp import Ack, ErrorCode, Event, Observation, dump
+from awp import Ack, Bye, ErrorCode, Event, Observation, dump
+
+from .outbox import Connection, Outbox
 
 log = logging.getLogger(__name__)
 
-
-class Connection(Protocol):
-    async def send_text(self, data: str) -> None: ...
-
-    async def close(self, code: int = 1000, reason: str | None = None) -> None: ...
+DEFAULT_MAX_UNSAVED = 3000  # 5 minutes of ticks at 10 Hz
 
 
 def event_message(ev: WorldEvent, at: datetime) -> str:
@@ -27,30 +27,76 @@ def event_message(ev: WorldEvent, at: datetime) -> str:
 
 
 class Hub:
-    def __init__(self, world: World, store: Store, tick_s: float) -> None:
+    def __init__(
+        self,
+        world: World,
+        store: Store,
+        tick_s: float,
+        *,
+        max_unsaved: int = DEFAULT_MAX_UNSAVED,
+        outbox_size: int = 256,
+    ) -> None:
         self.world = world
         self.store = store
         self.tick_s = tick_s
-        self.agents: dict[str, Connection] = {}
-        self.spectators: set[Connection] = set()
+        self.max_unsaved = max_unsaved
+        self.outbox_size = outbox_size
+        self._agents: dict[str, Outbox] = {}
+        self._spectators: set[Outbox] = set()
         self._pending: list[WorldEvent] = []
+        self._unsaved: deque[TickResult] = deque()
+        self._persist_failures = 0
 
     # --- connections ----------------------------------------------------------------------
 
-    def attach_agent(self, agent_id: str, conn: Connection) -> Connection | None:
-        old = self.agents.get(agent_id)
-        self.agents[agent_id] = conn
-        return old if old is not conn else None
+    def _outbox(self, conn: Connection, on_dead: Callable[[Outbox], None]) -> Outbox:
+        return Outbox(conn, maxsize=self.outbox_size, on_dead=on_dead)
 
-    def detach_agent(self, agent_id: str, conn: Connection) -> None:
-        if self.agents.get(agent_id) is conn:
-            del self.agents[agent_id]
+    def attach_agent(self, agent_id: str, conn: Connection) -> Outbox:
+        """Attach ``conn`` as the agent's live session, replacing (and closing) any old one."""
 
-    def attach_spectator(self, conn: Connection) -> None:
-        self.spectators.add(conn)
+        def gone(box: Outbox) -> None:
+            if self._agents.get(agent_id) is box:
+                del self._agents[agent_id]
 
-    def detach_spectator(self, conn: Connection) -> None:
-        self.spectators.discard(conn)
+        box = self._outbox(conn, gone)
+        old = self._agents.get(agent_id)
+        self._agents[agent_id] = box
+        if old is not None:
+            old.on_dead = None
+            old.send(dump(Bye(reason="replaced")))
+            old.close(1000)
+        return box
+
+    def detach_agent(self, agent_id: str, box: Outbox) -> None:
+        if self._agents.get(agent_id) is box:
+            del self._agents[agent_id]
+        box.close()
+
+    def attach_spectator(self, conn: Connection, first: str | None = None) -> Outbox:
+        box = self._outbox(conn, self._spectators.discard)
+        if first is not None:
+            box.send(first)
+        self._spectators.add(box)
+        return box
+
+    def detach_spectator(self, box: Outbox) -> None:
+        self._spectators.discard(box)
+        box.close()
+
+    def is_connected(self, agent_id: str) -> bool:
+        return agent_id in self._agents
+
+    @property
+    def spectator_count(self) -> int:
+        return len(self._spectators)
+
+    @property
+    def unsaved_ticks(self) -> int:
+        return len(self._unsaved)
+
+    def agent_outboxes(self) -> list[Outbox]:
+        return list(self._agents.values())
 
     def spawn(self, agent_id: str, name: str) -> None:
         """Place the agent in the world; its join event goes out with the next tick."""
@@ -77,43 +123,56 @@ class Hub:
         if self._pending:
             result.events[:0] = self._pending
             self._pending = []
-        await self.store.persist_tick(result)
-        await self.deliver(result)
+        result.at = datetime.now(UTC)
+        self.deliver(result)
+        if result.events or result.actions:
+            self._unsaved.append(result)
+            while len(self._unsaved) > self.max_unsaved:
+                dropped = self._unsaved.popleft()
+                log.error("dropping unsaved tick %s: database unavailable too long", dropped.tick)
+        await self._flush()
         return result
 
-    async def deliver(self, result: TickResult) -> None:
-        now = datetime.now(UTC)
+    async def _flush(self) -> None:
+        while self._unsaved:
+            try:
+                await self.store.persist_tick(self._unsaved[0])
+            except Exception:
+                self._persist_failures += 1
+                if self._persist_failures == 1 or self._persist_failures % 100 == 0:
+                    log.exception(
+                        "persist failed (%s in a row, %s ticks waiting)",
+                        self._persist_failures,
+                        len(self._unsaved),
+                    )
+                return
+            self._unsaved.popleft()
+            if self._persist_failures:
+                log.warning("database back after %s failed attempts", self._persist_failures)
+                self._persist_failures = 0
+
+    def deliver(self, result: TickResult) -> None:
+        at = result.at or datetime.now(UTC)
         for ack in result.acks:
-            conn = self.agents.get(ack.agent_id)
-            if conn is not None:
+            box = self._agents.get(ack.agent_id)
+            if box is not None:
                 msg = Ack(
                     action_id=ack.action_id,
                     status=ack.status,
                     code=ErrorCode(ack.code) if ack.code else None,
                     message=ack.message,
                 )
-                await self._send_agent(ack.agent_id, conn, dump(msg))
+                box.send(dump(msg))
         for ev in result.events:
-            text = event_message(ev, now)
+            text = event_message(ev, at)
             for agent_id in ev.audience:
-                conn = self.agents.get(agent_id)
-                if conn is not None:
-                    await self._send_agent(agent_id, conn, text)
+                box = self._agents.get(agent_id)
+                if box is not None:
+                    box.send(text)
             if ev.public:
-                for spec in list(self.spectators):
-                    await self._send_spectator(spec, text)
-            if ev.type == "arrived" and ev.actor_id in self.agents:
-                actor = ev.actor_id
-                await self._send_agent(actor, self.agents[actor], self.observation(actor))
-
-    async def _send_agent(self, agent_id: str, conn: Connection, text: str) -> None:
-        try:
-            await conn.send_text(text)
-        except Exception:
-            self.detach_agent(agent_id, conn)
-
-    async def _send_spectator(self, conn: Connection, text: str) -> None:
-        try:
-            await conn.send_text(text)
-        except Exception:
-            self.detach_spectator(conn)
+                for spec in list(self._spectators):
+                    spec.send(text)
+            if ev.type == "arrived" and ev.actor_id is not None:
+                box = self._agents.get(ev.actor_id)
+                if box is not None:
+                    box.send(self.observation(ev.actor_id))

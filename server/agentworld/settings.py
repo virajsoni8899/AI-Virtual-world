@@ -9,7 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AW_", validate_assignment=True)
 
-    env: Literal["dev", "prod"] = "dev"
+    env: Literal["dev", "prod"] = "prod"  # dev tokens only when AW_ENV=dev is set explicitly
     database_url: str | None = None  # None -> in-memory store (dev and tests only)
     city_path: Path = REPO_ROOT / "world" / "city.json"
     tick_hz: int = 10

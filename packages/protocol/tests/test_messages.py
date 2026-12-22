@@ -124,3 +124,28 @@ def test_welcome_dump_has_iso_time() -> None:
     out = json.loads(dump(w))
     assert out["server_time"].startswith("2026-12-22T10:15:03")
     assert out["limits"] == {"actions_per_min": 30, "say_per_min": 10, "say_max_chars": 500}
+
+
+def test_deep_nesting_rejected_not_crashing() -> None:
+    # under 8 KB, but deep enough to blow Python's recursion limit while parsing
+    with pytest.raises(ProtocolError) as exc:
+        parse_client_message("[" * 4000)
+    assert exc.value.code == ErrorCode.INVALID_PARAMS
+
+
+def test_missing_version_rejected() -> None:
+    raw = json.loads(SPEC_ACT)
+    del raw["v"]
+    with pytest.raises(ProtocolError) as exc:
+        parse_client_message(json.dumps(raw))
+    assert exc.value.code == ErrorCode.INVALID_PARAMS
+
+
+def test_action_id_must_be_ulid() -> None:
+    raw = json.loads(SPEC_ACT)
+    raw["action_id"] = "my-action-1"
+    with pytest.raises(ProtocolError) as exc:
+        parse_client_message(json.dumps(raw))
+    assert exc.value.code == ErrorCode.INVALID_PARAMS
+    raw["action_id"] = new_action_id()
+    assert isinstance(parse_client_message(json.dumps(raw)), Act)

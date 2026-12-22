@@ -16,8 +16,8 @@
       "type": "string"
     },
     "action_id": {
-      "maxLength": 64,
-      "minLength": 1,
+      "description": "Client-generated ULID",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "title": "Action Id",
       "type": "string"
     },

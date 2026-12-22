@@ -39,7 +39,7 @@ export function App() {
           <h2>Live feed</h2>
           <ul>
             {feed.map((f) => (
-              <li key={f.seq}>{f.text}</li>
+              <li key={f.key}>{f.text}</li>
             ))}
             {feed.length === 0 && <li className="muted">Waiting for agents…</li>}
           </ul>

@@ -14,6 +14,7 @@ from .errors import ErrorCode, ProtocolError
 
 PROTOCOL_VERSION: Final = "0.1"
 MAX_MESSAGE_BYTES: Final = 8192
+ULID_PATTERN: Final = r"^[0-9A-HJKMNP-TV-Z]{26}$"
 
 ActionName = Literal["move", "stop", "look", "inspect", "say", "emote", "interact", "wait"]
 ByeReason = Literal["client_exit", "replaced", "suspended", "server_restart"]
@@ -107,7 +108,7 @@ class Hello(_Message):
 
 class Act(_Message):
     type: Literal["act"] = "act"
-    action_id: str = Field(min_length=1, max_length=64)
+    action_id: str = Field(pattern=ULID_PATTERN, description="Client-generated ULID")
     action: ActionName
     params: dict[str, Any] = Field(default_factory=dict)
 
@@ -204,8 +205,12 @@ def parse_client_message(raw: str | bytes) -> Hello | Act | Pong | Bye:
         data = json.loads(raw)
     except (ValueError, UnicodeDecodeError) as e:
         raise ProtocolError(ErrorCode.INVALID_PARAMS, "message is not valid JSON") from e
+    except RecursionError as e:
+        raise ProtocolError(ErrorCode.INVALID_PARAMS, "message is nested too deeply") from e
     if not isinstance(data, dict):
         raise ProtocolError(ErrorCode.INVALID_PARAMS, "message must be a JSON object")
+    if data.get("v") != PROTOCOL_VERSION:
+        raise ProtocolError(ErrorCode.INVALID_PARAMS, f"v must be {PROTOCOL_VERSION!r}")
     try:
         return _client_adapter.validate_python(data)
     except ValidationError as e:

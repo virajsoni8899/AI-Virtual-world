@@ -5,8 +5,9 @@ Nothing here does I/O; the gateway feeds intents in and ships results out.
 """
 
 import math
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 
 from .city import City
@@ -55,6 +56,7 @@ class TickResult:
     acks: list[AckResult] = field(default_factory=list)
     events: list[WorldEvent] = field(default_factory=list)
     actions: list[tuple[Intent, AckResult]] = field(default_factory=list)
+    at: datetime | None = None  # wall-clock time, stamped by the gateway (the core has no clock)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +103,13 @@ class _Reject(Exception):
 
 class World:
     def __init__(
-        self, city: City, *, next_seq: int = 1, speed_mps: float = 1.4, tick_s: float = 0.1
+        self,
+        city: City,
+        *,
+        next_seq: int = 1,
+        speed_mps: float = 1.4,
+        tick_s: float = 0.1,
+        max_seen_per_agent: int = 2000,
     ) -> None:
         self.city = city
         self.graph = WalkGraph(city)
@@ -112,7 +120,8 @@ class World:
         self._next_seq = next_seq
         self._agents: dict[str, _Agent] = {}
         self._queue: deque[Intent] = deque()
-        self.seen_action_ids: set[tuple[str, str]] = set()
+        self.max_seen_per_agent = max_seen_per_agent
+        self._seen: dict[str, OrderedDict[str, None]] = {}
         self._place_by_node: dict[str, str] = {}
         for p in sorted(city.places.values(), key=lambda p: p.id):
             self._place_by_node.setdefault(p.anchor, p.id)
@@ -122,6 +131,25 @@ class World:
     @property
     def last_seq(self) -> int:
         return self._next_seq - 1
+
+    @property
+    def seen_action_ids(self) -> set[tuple[str, str]]:
+        return {(a, i) for a, ids in self._seen.items() for i in ids}
+
+    @seen_action_ids.setter
+    def seen_action_ids(self, keys: set[tuple[str, str]]) -> None:
+        self._seen = {}
+        for agent_id, action_id in sorted(keys):
+            self._remember(agent_id, action_id)
+
+    def seen_count(self, agent_id: str) -> int:
+        return len(self._seen.get(agent_id, ()))
+
+    def _remember(self, agent_id: str, action_id: str) -> None:
+        ids = self._seen.setdefault(agent_id, OrderedDict())
+        ids[action_id] = None
+        while len(ids) > self.max_seen_per_agent:  # memory stays bounded per agent
+            ids.popitem(last=False)
 
     def has_agent(self, agent_id: str) -> bool:
         return agent_id in self._agents
@@ -145,17 +173,25 @@ class World:
         result = TickResult(tick=self.tick)
         while self._queue:
             intent = self._queue.popleft()
-            key = (intent.agent_id, intent.action_id)
-            if key in self.seen_action_ids:
+            if intent.action_id in self._seen.get(intent.agent_id, ()):
                 result.acks.append(AckResult(intent.agent_id, intent.action_id, "duplicate"))
                 continue
-            self.seen_action_ids.add(key)
+            self._remember(intent.agent_id, intent.action_id)
             try:
                 events = self._apply(intent)
                 ack = AckResult(intent.agent_id, intent.action_id, "accepted")
             except _Reject as r:
                 events = []
                 ack = AckResult(intent.agent_id, intent.action_id, "rejected", r.code, r.message)
+            except Exception:  # a bug in one action must not break the tick for everyone
+                events = []
+                ack = AckResult(
+                    intent.agent_id,
+                    intent.action_id,
+                    "rejected",
+                    "INVALID_PARAMS",
+                    "internal error",
+                )
             result.acks.append(ack)
             result.actions.append((intent, ack))
             result.events.extend(events)
@@ -329,7 +365,8 @@ class World:
         a.move = None
         if len(points) == 1:  # already there
             a.node, a.place = goal, goal_place
-            return [self._event("arrived", a.id, goal_place, {"at": goal, "place": goal_place})]
+            data = {"at": goal, "place": goal_place, "x": round(a.x, 3), "z": round(a.z, 3)}
+            return [self._event("arrived", a.id, goal_place, data)]
         cum = [0.0]
         for (x1, z1), (x2, z2) in zip(points, points[1:], strict=False):
             cum.append(cum[-1] + math.hypot(x2 - x1, z2 - z1))
@@ -368,7 +405,15 @@ class World:
                 a.node, a.place, a.move = m.goal_node, m.goal_place, None
                 events.append(
                     self._event(
-                        "arrived", a.id, m.goal_place, {"at": m.goal_node, "place": m.goal_place}
+                        "arrived",
+                        a.id,
+                        m.goal_place,
+                        {
+                            "at": m.goal_node,
+                            "place": m.goal_place,
+                            "x": round(a.x, 3),
+                            "z": round(a.z, 3),
+                        },
                     )
                 )
                 continue

@@ -10,8 +10,15 @@ from starlette.websockets import WebSocketDisconnect
 
 from agentworld.app import create_app
 from agentworld.settings import Settings
+from awp import new_action_id
 
 Msg = dict[str, Any]
+_IDS: dict[str, str] = {}
+
+
+def aid(label: str) -> str:
+    """A stable ULID per readable test label."""
+    return _IDS.setdefault(label, new_action_id())
 
 
 @pytest.fixture
@@ -27,9 +34,9 @@ def hello(ws: WebSocketTestSession, name: str = "wren", versions: list[str] | No
     )
 
 
-def act(ws: WebSocketTestSession, action_id: str, to: str) -> None:
+def act(ws: WebSocketTestSession, label: str, to: str) -> None:
     ws.send_json(
-        {"v": "0.1", "type": "act", "action_id": action_id, "action": "move", "params": {"to": to}}
+        {"v": "0.1", "type": "act", "action_id": aid(label), "action": "move", "params": {"to": to}}
     )
 
 
@@ -73,7 +80,7 @@ def test_act_move_ack_and_arrive(client: TestClient) -> None:
         join(ws)
         act(ws, "m1", "loc:c")
         ack = read_until(ws, lambda m: m["type"] == "ack")
-        assert (ack["action_id"], ack["status"]) == ("m1", "accepted")
+        assert (ack["action_id"], ack["status"]) == (aid("m1"), "accepted")
         started = read_until(ws, is_event("move_started"))
         assert started["data"]["to"] == "loc:c" and isinstance(started["seq"], int)
         arrived = read_until(ws, is_event("arrived"))
@@ -138,7 +145,9 @@ def test_invalid_after_hello(client: TestClient) -> None:
         ws.send_text("{nope")
         err = read_until(ws, lambda m: m["type"] == "error")
         assert err["code"] == "INVALID_PARAMS"
-        ws.send_text(json.dumps({"v": "0.1", "type": "act", "action_id": "x", "action": "wait"}))
+        ws.send_text(
+            json.dumps({"v": "0.1", "type": "act", "action_id": new_action_id(), "action": "wait"})
+        )
         ack = read_until(ws, lambda m: m["type"] == "ack")
         assert ack["status"] == "accepted"
 
@@ -151,7 +160,7 @@ def test_oversize_after_hello(client: TestClient) -> None:
                 {
                     "v": "0.1",
                     "type": "act",
-                    "action_id": "x",
+                    "action_id": new_action_id(),
                     "action": "wait",
                     "params": {"pad": "x" * 9000},
                 }
@@ -238,3 +247,33 @@ def test_disconnect_mid_walk(client: TestClient) -> None:
         if t2 > t1:
             break
     assert t2 > t1
+
+
+def wait_act() -> dict[str, Any]:
+    return {"v": "0.1", "type": "act", "action_id": new_action_id(), "action": "wait"}
+
+
+def test_rate_limit_rejects_bursts(client: TestClient) -> None:
+    with client.websocket_connect("/v1/awp") as ws:
+        join(ws)
+        for _ in range(6):  # burst allowance is 5
+            ws.send_json(wait_act())
+        acks = [read_until(ws, lambda m: m["type"] == "ack") for _ in range(6)]
+        statuses = sorted(a["status"] for a in acks)
+        assert statuses == ["accepted"] * 5 + ["rejected"]
+        assert [a["code"] for a in acks if a["status"] == "rejected"] == ["RATE_LIMITED"]
+
+
+def test_deep_nesting_after_hello_keeps_session(client: TestClient) -> None:
+    with client.websocket_connect("/v1/awp") as ws:
+        join(ws)
+        ws.send_text("[" * 4000)
+        assert read_until(ws, lambda m: m["type"] == "error")["code"] == "INVALID_PARAMS"
+        ws.send_json(wait_act())
+        assert read_until(ws, lambda m: m["type"] == "ack")["status"] == "accepted"
+
+
+def test_deep_nesting_before_hello_is_refused_cleanly(client: TestClient) -> None:
+    with client.websocket_connect("/v1/awp") as ws:
+        ws.send_text("[" * 4000)
+        assert ws.receive_json()["code"] == "AUTH_INVALID"

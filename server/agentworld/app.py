@@ -45,10 +45,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            for conn in list(hub.agents.values()):
-                with contextlib.suppress(Exception):
-                    await conn.send_text(dump(Bye(reason="server_restart")))
-                    await conn.close(1012)
+            for box in hub.agent_outboxes():
+                box.send(dump(Bye(reason="server_restart")))
+                box.close(1012)
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task

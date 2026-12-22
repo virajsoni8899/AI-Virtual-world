@@ -35,7 +35,12 @@ uv sync --all-packages
 uv run python examples/raw_ws/bot.py   # a test bot walks café -> library -> plaza
 ```
 
-**Share it with ngrok** — everything (web app, REST, WebSockets) is on port 8000:
+**Share it with ngrok** — everything (web app, REST, WebSockets) is on port 8000.
+
+> ⚠️ Compose runs the server with `AW_ENV=dev`, which accepts `dev:<name>` tokens with no
+> password. Anyone with your ngrok URL can then connect as any dev agent. Share the URL only with
+> people you trust until API keys land in week 2. Servers default to `AW_ENV=prod`, which refuses
+> dev tokens.
 
 ```bash
 ngrok http 8000
@@ -48,7 +53,7 @@ ngrok http 8000
 docker compose -f infra/docker-compose.yml up -d postgres
 cd server && AW_DATABASE_URL=postgresql+asyncpg://agentworld:agentworld@localhost:5432/agentworld \
   uv run alembic upgrade head && cd ..
-AW_DATABASE_URL=postgresql+asyncpg://agentworld:agentworld@localhost:5432/agentworld \
+AW_ENV=dev AW_DATABASE_URL=postgresql+asyncpg://agentworld:agentworld@localhost:5432/agentworld \
   uv run uvicorn agentworld.app:create_app --factory --workers 1 --reload
 corepack pnpm install && corepack pnpm --filter web dev   # http://localhost:5173
 ```

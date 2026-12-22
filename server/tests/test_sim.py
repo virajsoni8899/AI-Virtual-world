@@ -203,3 +203,43 @@ def test_events_name_their_agent(tiny_city: City) -> None:
     evs = joined + [e for r in rs for e in r.events]
     assert {e.type for e in evs} == {"agent_joined", "move_started", "arrived"}
     assert all(e.data["agent"] == A for e in evs)
+
+
+def test_unexpected_error_rejects_only_that_intent(tiny_city: City) -> None:
+    w = World(tiny_city)
+    w.spawn(A, "Wren", at="loc:a")
+    original = w._start_move
+
+    def boom(agent, params):  # type: ignore[no-untyped-def]
+        if params.get("to") == "loc:boom":
+            raise RuntimeError("bug")
+        return original(agent, params)
+
+    w._start_move = boom  # type: ignore[method-assign]
+    w.submit(Intent(A, "bad", "move", {"to": "loc:boom"}))
+    w.submit(Intent(A, "good", "move", {"to": "loc:c"}))
+    r = w.step()
+    assert [(a.action_id, a.status, a.code) for a in r.acks] == [
+        ("bad", "rejected", "INVALID_PARAMS"),
+        ("good", "accepted", None),
+    ]
+    assert [e.type for e in r.events] == ["move_started"]
+
+
+def test_arrived_carries_position(tiny_city: City) -> None:
+    w = World(tiny_city)
+    w.spawn(A, "Wren", at="loc:a")
+    w.submit(Intent(A, "m", "move", {"to": "loc:c"}))
+    arrived = events_of(run(w, 101), "arrived")[0]
+    assert (arrived.data["x"], arrived.data["z"]) == (7.0, 7.0)
+
+
+def test_remembered_action_ids_are_capped_per_agent(tiny_city: City) -> None:
+    w = World(tiny_city, max_seen_per_agent=3)
+    w.spawn(A, "Wren", at="loc:a")
+    for i in range(5):
+        w.submit(Intent(A, f"w{i}", "wait", {}))
+    w.step()
+    assert w.seen_count(A) == 3
+    w.submit(Intent(A, "w4", "wait", {}))  # recent: still a duplicate
+    assert w.step().acks[0].status == "duplicate"

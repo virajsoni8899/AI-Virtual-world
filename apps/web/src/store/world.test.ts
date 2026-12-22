@@ -79,4 +79,24 @@ describe("world store", () => {
     useWorld.getState().applyEvent(moveStarted(10), 0);
     expect(useWorld.getState().agents["agt_1"].activity).toBe("idle");
   });
+
+  it("uses the position carried by arrived even if move_started was missed", () => {
+    useWorld.getState().applySnapshot(snapshot);
+    useWorld.getState().applyEvent(
+      { type: "event", seq: 20, at: "", event: "arrived",
+        data: { agent: "agt_1", at: "node:x", place: "loc:cafe", x: 30, z: -30 } },
+      0,
+    );
+    const a = useWorld.getState().agents["agt_1"];
+    expect([a.x, a.z, a.activity]).toEqual([30, -30, "idle"]);
+  });
+
+  it("keeps feed keys unique across a server restart", () => {
+    useWorld.getState().applySnapshot(snapshot);
+    useWorld.getState().applyEvent(moveStarted(11), 0);
+    useWorld.getState().applySnapshot({ ...snapshot, seq: 0 }); // restarted server, seq from 0
+    useWorld.getState().applyEvent(moveStarted(11), 0);
+    const keys = useWorld.getState().feed.map((f) => f.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
 });

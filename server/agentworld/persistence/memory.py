@@ -1,6 +1,8 @@
 from agentworld.world.sim import TickResult, WorldEvent
 from awp import new_agent_id
 
+from .store import DEV_OWNER_ID
+
 
 class MemoryStore:
     """In-process store for tests and quick local runs. Nothing survives a restart."""
@@ -8,7 +10,7 @@ class MemoryStore:
     def __init__(self) -> None:
         self.events: list[WorldEvent] = []
         self.actions: dict[tuple[str, str], str] = {}
-        self.agents: dict[str, str] = {}  # name -> id
+        self.agents: dict[str, tuple[str, str]] = {}  # name -> (agent id, owner id)
 
     async def load_max_seq(self) -> int:
         return self.events[-1].seq if self.events else 0
@@ -16,13 +18,16 @@ class MemoryStore:
     async def load_seen_actions(self) -> set[tuple[str, str]]:
         return set(self.actions)
 
-    async def load_agent_names(self) -> dict[str, str]:
-        return {i: n for n, i in self.agents.items()}
+    def add_agent(self, name: str, owner_id: str) -> str:
+        agent_id = new_agent_id()
+        self.agents[name] = (agent_id, owner_id)
+        return agent_id
 
-    async def ensure_dev_agent(self, name: str) -> str:
+    async def ensure_dev_agent(self, name: str) -> str | None:
         if name not in self.agents:
-            self.agents[name] = new_agent_id()
-        return self.agents[name]
+            self.add_agent(name, DEV_OWNER_ID)
+        agent_id, owner = self.agents[name]
+        return agent_id if owner == DEV_OWNER_ID else None
 
     async def persist_tick(self, result: TickResult) -> None:
         self.events.extend(result.events)
