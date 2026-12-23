@@ -5,7 +5,9 @@ import { useWorld } from "../../store/world";
 import { buildLayout } from "../scene/layout";
 import { AnimeCrowd } from "./crowd/AnimeCrowd";
 import { Ground } from "./Ground";
-import { IsoCamera } from "./IsoCamera";
+import { IsoCamera, cameraState } from "./IsoCamera";
+import { fadeTarget, showPlaceLabels, visibleTags } from "./labels";
+import { toonMaterial } from "./toon";
 import { KitCity } from "./kit/KitCity";
 import { QualityController, TIERS, type Tier } from "./quality";
 import { AgentOverlays, PlaceLabels } from "./Overlays";
@@ -50,6 +52,42 @@ function QualityDriver({ onTier, onStats }: { onTier: (t: Tier) => void; onStats
   return null;
 }
 
+/** Recomputes which overlays to show a few times a second (not every frame). */
+function LabelDriver({ onChange }: { onChange: (ids: string[], places: boolean) => void }) {
+  const last = useRef({ t: 0, key: "" });
+  useFrame(() => {
+    const now = performance.now();
+    if (now - last.current.t < 250) return;
+    last.current.t = now;
+    const { agents, selected } = useWorld.getState();
+    const ids = visibleTags(Object.values(agents), {
+      selected,
+      nowMs: now,
+      viewWidthM: cameraState.viewWidth,
+      center: { x: cameraState.target.x, z: cameraState.target.z },
+    });
+    const places = showPlaceLabels(cameraState.viewWidth);
+    const key = ids.join(",") + places;
+    if (key !== last.current.key) {
+      last.current.key = key;
+      onChange(ids, places);
+    }
+  });
+  return null;
+}
+
+/** See-through stand-in for the building the selected agent is inside. */
+function GhostBuilding({ id }: { id: string }) {
+  const map = useWorld((s) => s.map);
+  const b = map?.buildings.find((x) => x.id === id);
+  if (!b) return null;
+  return (
+    <mesh position={[b.x, b.h / 2, b.z]} material={toonMaterial("#ffffff", { transparent: true, opacity: 0.25 })}>
+      <boxGeometry args={[Math.min(b.w, 11.5), b.h, Math.min(b.d, 11.5)]} />
+    </mesh>
+  );
+}
+
 export function AnimeCity() {
   const map = useWorld((s) => s.map);
   const agents = useWorld((s) => s.agents);
@@ -58,6 +96,11 @@ export function AnimeCity() {
   const [tier, setTier] = useState<Tier>("high");
   const [stats, setStats] = useState<Stats | null>(null);
   const [hud, setHud] = useState(false);
+  const [tagIds, setTagIds] = useState<string[]>([]);
+  const [placeTags, setPlaceTags] = useState(true);
+  const selected = useWorld((s) => s.selected);
+  const fade = map ? fadeTarget(map, agents, selected) : null;
+  const hidden = useMemo(() => new Set(fade ? [fade] : []), [fade]);
   const settings = TIERS[tier];
 
   useEffect(() => {
@@ -94,10 +137,17 @@ export function AnimeCity() {
           shadow-bias={-0.0005}
         />
         <Ground map={map} layout={layout} />
-        <KitCity map={map} layout={layout} tier={settings} />
+        <KitCity map={map} layout={layout} tier={settings} hidden={hidden} />
+        {fade && <GhostBuilding id={fade} />}
+        <LabelDriver
+          onChange={(ids, places) => {
+            setTagIds(ids);
+            setPlaceTags(places);
+          }}
+        />
         <AnimeCrowd outlines={settings.outlines} />
-        <AgentOverlays ids={Object.keys(agents)} />
-        <PlaceLabels map={map} />
+        <AgentOverlays ids={tagIds} />
+        {placeTags && <PlaceLabels map={map} />}
       </Canvas>
       {hud && stats && (
         <div className="hud">
