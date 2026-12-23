@@ -103,11 +103,17 @@ interface WorldState {
 
 const FEED_MAX = 30;
 
+const lengthCache = new WeakMap<Pt[], number[]>();
+
+/** Cumulative lengths along a path, computed once per path (paths are never mutated). */
 function lengths(path: Pt[]): number[] {
+  const hit = lengthCache.get(path);
+  if (hit) return hit;
   const cum = [0];
   for (let i = 1; i < path.length; i++) {
     cum.push(cum[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
   }
+  lengthCache.set(path, cum);
   return cum;
 }
 
@@ -198,7 +204,8 @@ export const useWorld = create<WorldState>((set, get) => ({
     const feed = s.agents
       .slice(0, FEED_MAX)
       .map((a) => ({ key: ++feedCounter, seq: s.seq, text: `${a.name} is in the city` }));
-    set({ seq: s.seq, agents, feed });
+    const selected = get().selected;
+    set({ seq: s.seq, agents, feed, selected: selected && agents[selected] ? selected : null });
   },
 
   applyEvent: (e, nowMs = now()) => {
@@ -246,9 +253,7 @@ export const useWorld = create<WorldState>((set, get) => ({
             ? { x: Number(e.data.x), z: Number(e.data.z) }
             : e.event === "arrived" && current.path.length
               ? { x: current.path[current.path.length - 1][0], z: current.path[current.path.length - 1][1] }
-              : e.event === "stopped"
-                ? { x: Number(e.data.x), z: Number(e.data.z) }
-                : { x: current.x, z: current.z };
+              : { x: current.x, z: current.z }; // no coordinates: stay put (never NaN)
           agents[id] = {
             ...current,
             ...end,

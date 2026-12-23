@@ -61,9 +61,9 @@ describe("quality controller", () => {
 
   it("steps down when slow, and never back up on its own", () => {
     const q = new QualityController("high");
-    let t = feed(q, 30, 3, 0);
+    let t = feed(q, 30, 5, 0); // 1.5 s warm-up + >3 s measured
     expect(q.tick(t)).toBe("medium");
-    t = feed(q, 35, 10, t);
+    t = feed(q, 35, 10.5, t);
     expect(q.tick(t)).toBe("low");
     t = feed(q, 60, 20, t);
     expect(q.tick(t)).toBe("low");
@@ -71,7 +71,7 @@ describe("quality controller", () => {
 
   it("keeps high when fast enough", () => {
     const q = new QualityController("high");
-    const t = feed(q, 58, 3, 0);
+    const t = feed(q, 58, 4.5, 0);
     expect(q.tick(t)).toBe("high");
   });
 
@@ -88,7 +88,31 @@ describe("quality controller", () => {
     q.override("low");
     expect(q.tick(10)).toBe("low");
     q.override(null);
-    const t = feed(q, 60, 3, 10);
+    const t = feed(q, 60, 4.5, 10);
     expect(q.tick(t)).toBe("high");
+  });
+});
+
+describe("quality controller warm-up (review I1)", () => {
+  it("ignores the slow first frames of a new GL context", () => {
+    const q = new QualityController("high");
+    for (let i = 0; i < 25; i++) q.sample(100, true); // 2.5 s of shader-compile frames
+    for (let i = 0; i < 5; i++) q.sample(16.7, true);
+    expect(q.tick(10_000_000)).toBe("high"); // warm-up is discarded; not enough frames yet
+  });
+
+  it("waits for 3 s of frames, not 3 s of page time", () => {
+    const q = new QualityController("high");
+    for (let i = 0; i < 20; i++) q.sample(33, true); // under a second of frames
+    expect(q.tick(10_000_000)).toBe("high");
+  });
+
+  it("clears its samples when the user overrides", () => {
+    const q = new QualityController("high");
+    q.override("low");
+    for (let i = 0; i < 1000; i++) q.sample(40, true); // slow frames while on manual Low
+    q.override(null);
+    for (let i = 0; i < 300; i++) q.sample(16.7, true); // 5 s at 60 fps after going back to Auto
+    expect(q.tick(10_000_000)).toBe("high");
   });
 });

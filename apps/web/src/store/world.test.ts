@@ -210,4 +210,18 @@ describe("world store", () => {
     useWorld.getState().setQuality("low");
     expect(useWorld.getState().quality).toBe("low");
   });
+
+  it("clears a selection whose agent is not in a new snapshot (review I6)", () => {
+    useWorld.getState().applySnapshot(snapshot);
+    useWorld.getState().setSelected("agt_1");
+    useWorld.getState().applySnapshot({ type: "snapshot", seq: 50, agents: [] });
+    expect(useWorld.getState().selected).toBeNull();
+  });
+
+  it("keeps the position on a stopped event without coordinates (review I9)", () => {
+    useWorld.getState().applySnapshot(snapshot);
+    useWorld.getState().applyEvent({ type: "event", seq: 11, at: "", event: "stopped", data: { agent: "agt_1" } }, 0);
+    const a = useWorld.getState().agents["agt_1"];
+    expect([a.x, a.z]).toEqual([0, 0]);
+  });
 });

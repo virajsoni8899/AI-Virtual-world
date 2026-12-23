@@ -1,7 +1,7 @@
 /** Instanced anime characters: one InstancedMesh per body part for the whole crowd, so 50 agents
  * cost about a dozen draw calls. Poses come from the tested rig maths. */
 import { useFrame } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { positionAt, useWorld, type AgentView } from "../../../store/world";
@@ -93,6 +93,8 @@ const geometries: Record<Part, THREE.BufferGeometry> = {
   hairTwin: hairGeometry("twin"),
   hairSpiky: hairGeometry("spiky"),
 };
+const SHADOW_GEO = new THREE.CircleGeometry(1, 20);
+const SHADOW_Y = 0.1; // above plazas (0.08) and pavements (0.06)
 const OUTLINED: ReadonlySet<Part> = new Set(["head", "torso", "hairShort", "hairLong", "hairBun", "hairTwin", "hairSpiky"]);
 
 function colourOf(part: Part, look: ReturnType<typeof appearanceFor>): string {
@@ -116,7 +118,7 @@ tmp.rotation.order = "YXZ";
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 const col = new THREE.Color();
 
-export function AnimeCrowd({ outlines }: { outlines: boolean }) {
+export const AnimeCrowd = memo(function AnimeCrowd({ outlines }: { outlines: boolean }) {
   const agents = useWorld((s) => s.agents);
   const list = useMemo(() => Object.values(agents), [agents]);
   const capacity = useRef(32);
@@ -182,7 +184,7 @@ export function AnimeCrowd({ outlines }: { outlines: boolean }) {
           ink.setMatrixAt(i, tmp.matrix);
         }
       }
-      tmp.position.set(x, 0.07, z);
+      tmp.position.set(x, SHADOW_Y, z);
       tmp.rotation.set(-Math.PI / 2, 0, 0);
       tmp.scale.set(0.42 * DISPLAY_SCALE, 0.42 * DISPLAY_SCALE, 0.42 * DISPLAY_SCALE);
       tmp.updateMatrix();
@@ -223,7 +225,7 @@ export function AnimeCrowd({ outlines }: { outlines: boolean }) {
           )}
         </group>
       ))}
-      <instancedMesh ref={shadows} args={[new THREE.CircleGeometry(1, 20), undefined, size]} frustumCulled={false}>
+      <instancedMesh ref={shadows} args={[SHADOW_GEO, undefined, size]} frustumCulled={false}>
         <meshBasicMaterial color="#000000" transparent opacity={0.22} depthWrite={false} />
       </instancedMesh>
       {list.map((a) => (
@@ -231,7 +233,7 @@ export function AnimeCrowd({ outlines }: { outlines: boolean }) {
       ))}
     </group>
   );
-}
+});
 
 /** Invisible capsule over each agent so it can be clicked (not drawn). */
 function HitTarget({ agent }: { agent: AgentView }) {
@@ -246,6 +248,7 @@ function HitTarget({ agent }: { agent: AgentView }) {
       ref={ref}
       onClick={(e) => {
         e.stopPropagation();
+        if (e.delta > 4) return; // that was a drag to pan, not a click
         setSelected(agent.id);
       }}
       onPointerOver={() => (document.body.style.cursor = "pointer")}

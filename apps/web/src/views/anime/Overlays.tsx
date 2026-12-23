@@ -1,13 +1,27 @@
-/** Name tags, speech bubbles, emote icons and place labels as light DOM overlays. */
-import { Html } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
-import { useEffect, useRef, useState } from "react";
-import type { Group } from "three";
+/** Name tags, speech bubbles, emote icons and place labels.
+ *
+ * They live in ONE plain DOM layer over the canvas (TagLayer). A single projector inside the 3D
+ * scene (TagProjector) moves every label each frame by writing its CSS transform directly. This
+ * avoids one React root per label (drei <Html>), which was slower and threw when labels were
+ * mounted and unmounted quickly while zooming. */
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useState } from "react";
+import * as THREE from "three";
 import { positionAt, useWorld, type AgentView, type CityMap } from "../../store/world";
 import { appearanceFor } from "../scene/appearance";
 import { DISPLAY_SCALE } from "./crowd/rig";
 
 const EMOTE_ICON: Record<string, string> = { wave: "👋", nod: "🙂", laugh: "😂", cheer: "🎉", shrug: "🤷" };
+
+/** DOM elements to position: key "agent:<id>" or "place:<id>". */
+const anchors = new Map<string, HTMLElement>();
+
+function register(key: string) {
+  return (el: HTMLElement | null) => {
+    if (el) anchors.set(key, el);
+    else anchors.delete(key);
+  };
+}
 
 /** True until `until` (performance.now() ms), re-rendering once when it expires. */
 function useUntil(until: number | undefined): boolean {
@@ -22,63 +36,79 @@ function useUntil(until: number | undefined): boolean {
 }
 
 function AgentTag({ agent, selected }: { agent: AgentView; selected: boolean }) {
-  const ref = useRef<Group>(null);
   const showSpeech = useUntil(agent.speech?.until);
   const showEmote = useUntil(agent.emote?.until);
   const addressee = useWorld((s) => (agent.speech?.to ? s.agents[agent.speech.to]?.name : undefined));
-  const h = appearanceFor(agent.id).height * DISPLAY_SCALE;
-  useFrame(() => {
-    const { x, z } = positionAt(agent, performance.now());
-    ref.current?.position.set(x, (agent.activity === "sitting" ? 1.45 : 1.9) * h, z);
-  });
   return (
-    <group ref={ref}>
-      <Html center zIndexRange={[10, 0]} pointerEvents="none">
-        <div className="above-head">
-          {showSpeech && agent.speech && (
-            <div className="bubble">
-              {addressee && <div className="bubble-to">→ {addressee}</div>}
-              {agent.speech.text}
-            </div>
-          )}
-          {showEmote && agent.emote && EMOTE_ICON[agent.emote.kind] && (
-            <div className="emote-icon">{EMOTE_ICON[agent.emote.kind]}</div>
-          )}
-          <div className={selected ? "nametag selected" : "nametag"}>
-            <span className={agent.activity === "walking" ? "dot walking" : "dot"} />
-            {agent.name}
+    <div className="tag-anchor" ref={register(`agent:${agent.id}`)}>
+      <div className="above-head">
+        {showSpeech && agent.speech && (
+          <div className="bubble">
+            {addressee && <div className="bubble-to">→ {addressee}</div>}
+            {agent.speech.text}
           </div>
+        )}
+        {showEmote && agent.emote && EMOTE_ICON[agent.emote.kind] && (
+          <div className="emote-icon">{EMOTE_ICON[agent.emote.kind]}</div>
+        )}
+        <div className={selected ? "nametag selected" : "nametag"}>
+          <span className={agent.activity === "walking" ? "dot walking" : "dot"} />
+          {agent.name}
         </div>
-      </Html>
-    </group>
+      </div>
+    </div>
   );
 }
 
-export function AgentOverlays({ ids }: { ids: readonly string[] }) {
+/** Plain DOM layer over the canvas (render it as a sibling of <Canvas>). */
+export function TagLayer({ ids, showPlaces, map }: { ids: readonly string[]; showPlaces: boolean; map: CityMap }) {
   const agents = useWorld((s) => s.agents);
   const selected = useWorld((s) => s.selected);
   return (
-    <>
-      {ids.map((id) =>
-        agents[id] ? <AgentTag key={id} agent={agents[id]} selected={id === selected} /> : null,
-      )}
-    </>
+    <div className="tag-layer" aria-hidden>
+      {showPlaces &&
+        map.places.map((p) => (
+          <div key={p.id} className="tag-anchor" ref={register(`place:${p.id}`)}>
+            <div className="placetag">{p.name}</div>
+          </div>
+        ))}
+      {ids.map((id) => (agents[id] ? <AgentTag key={id} agent={agents[id]} selected={id === selected} /> : null))}
+    </div>
   );
 }
 
-export function PlaceLabels({ map }: { map: CityMap }) {
+const v = new THREE.Vector3();
+
+/** Inside <Canvas>: projects every registered label to the screen once per frame. */
+export function TagProjector({ map }: { map: CityMap }) {
+  const { camera, size } = useThree();
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-  return (
-    <>
-      {map.places.map((p) => {
-        const n = nodes.get(p.anchor);
-        if (!n) return null;
-        return (
-          <Html key={p.id} position={[n.x, p.indoor ? 11 : 5, n.z]} center zIndexRange={[5, 0]} pointerEvents="none">
-            <div className="placetag">{p.name}</div>
-          </Html>
-        );
-      })}
-    </>
-  );
+  useFrame(() => {
+    const agents = useWorld.getState().agents;
+    const now = performance.now();
+    for (const [key, el] of anchors) {
+      const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+      if (kind === "agent") {
+        const a = agents[id];
+        if (!a) continue;
+        const { x, z } = positionAt(a, now);
+        const h = appearanceFor(a.id).height * DISPLAY_SCALE;
+        v.set(x, (a.activity === "sitting" ? 1.45 : 1.9) * h, z);
+      } else {
+        const place = map.places.find((p) => p.id === id);
+        const n = place && nodes.get(place.anchor);
+        if (!place || !n) continue;
+        v.set(n.x, place.indoor ? 11 : 5, n.z);
+      }
+      v.project(camera);
+      const off = v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2;
+      el.style.display = off ? "none" : "";
+      if (!off) {
+        const sx = ((v.x + 1) / 2) * size.width;
+        const sy = ((1 - v.y) / 2) * size.height;
+        el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+      }
+    }
+  });
+  return null;
 }

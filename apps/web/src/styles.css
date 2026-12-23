@@ -128,3 +128,8 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 .said h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }
 .said ul { margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.5; }
 .said li { padding: 3px 0; border-top: 1px solid var(--border); }
+
+.tag-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.tag-anchor { position: absolute; left: 0; top: 0; will-change: transform; }
+.tag-anchor > * { position: absolute; transform: translate(-50%, -100%); }
+.tag-anchor > .above-head { transform: translate(-50%, -100%); }

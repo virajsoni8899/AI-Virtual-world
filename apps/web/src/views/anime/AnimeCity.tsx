@@ -10,7 +10,7 @@ import { fadeTarget, showPlaceLabels, visibleTags } from "./labels";
 import { toonMaterial } from "./toon";
 import { KitCity } from "./kit/KitCity";
 import { QualityController, TIERS, type Tier } from "./quality";
-import { AgentOverlays, PlaceLabels } from "./Overlays";
+import { TagLayer, TagProjector } from "./Overlays";
 import { SkyBackdrop } from "./SkyBackdrop";
 
 interface Stats {
@@ -21,7 +21,7 @@ interface Stats {
 }
 
 /** Measures frames, drives the quality controller, applies the tier's pixel ratio. */
-function QualityDriver({ onTier, onStats }: { onTier: (t: Tier) => void; onStats: (s: Stats) => void }) {
+function QualityDriver({ onTier, onStats }: { onTier: (t: Tier) => void; onStats: ((s: Stats) => void) | null }) {
   const ctrl = useMemo(() => new QualityController("high"), []);
   const { gl, setDpr } = useThree();
   const quality = useWorld((s) => s.quality);
@@ -39,7 +39,7 @@ function QualityDriver({ onTier, onStats }: { onTier: (t: Tier) => void; onStats
     }
     acc.current.frames += 1;
     acc.current.ms += ms;
-    if (acc.current.ms > 1000) {
+    if (acc.current.ms > 1000 && onStats) {
       onStats({
         fps: Math.round((acc.current.frames * 1000) / acc.current.ms),
         calls: gl.info.render.calls,
@@ -90,7 +90,6 @@ function GhostBuilding({ id }: { id: string }) {
 
 export function AnimeCity() {
   const map = useWorld((s) => s.map);
-  const agents = useWorld((s) => s.agents);
   const setSelected = useWorld((s) => s.setSelected);
   const layout = useMemo(() => (map ? buildLayout(map) : null), [map]);
   const [tier, setTier] = useState<Tier>("high");
@@ -98,8 +97,8 @@ export function AnimeCity() {
   const [hud, setHud] = useState(false);
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [placeTags, setPlaceTags] = useState(true);
-  const selected = useWorld((s) => s.selected);
-  const fade = map ? fadeTarget(map, agents, selected) : null;
+  // a string selector: the city re-renders only when the faded building changes
+  const fade = useWorld((s) => (s.map ? fadeTarget(s.map, s.agents, s.selected) : null));
   const hidden = useMemo(() => new Set(fade ? [fade] : []), [fade]);
   const settings = TIERS[tier];
 
@@ -123,7 +122,7 @@ export function AnimeCity() {
         onPointerMissed={() => setSelected(null)}
       >
         <IsoCamera />
-        <QualityDriver onTier={setTier} onStats={setStats} />
+        <QualityDriver onTier={setTier} onStats={hud ? setStats : null} />
         <hemisphereLight args={["#ffffff", "#b5d9a8", 1.1]} />
         <directionalLight
           position={[40, 70, 25]}
@@ -146,9 +145,9 @@ export function AnimeCity() {
           }}
         />
         <AnimeCrowd outlines={settings.outlines} />
-        <AgentOverlays ids={tagIds} />
-        {placeTags && <PlaceLabels map={map} />}
+        <TagProjector map={map} />
       </Canvas>
+      <TagLayer ids={tagIds} showPlaces={placeTags} map={map} />
       {hud && stats && (
         <div className="hud">
           {stats.fps} fps · {stats.calls} draw calls · {(stats.triangles / 1000).toFixed(0)}k tris · {stats.tier}

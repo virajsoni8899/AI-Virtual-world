@@ -17,7 +17,9 @@ export const cameraState: CameraState = { target: new THREE.Vector3(0, 0, 0), vi
 export function IsoCamera() {
   const cam = useRef<THREE.OrthographicCamera>(null);
   const { size, gl } = useThree();
-  const offset = useRef(new THREE.Vector3(...isoOffset(useWorld.getState().yawIndex)));
+  // the view angle animates as a scalar along the shortest arc, so the camera never swoops
+  // through a top-down view when rotating twice quickly
+  const yaw = useRef(useWorld.getState().yawIndex * 90);
 
   // Pointer drag pans, wheel zooms, Q/E rotate.
   useEffect(() => {
@@ -40,7 +42,9 @@ export function IsoCamera() {
       if (useWorld.getState().selected) useWorld.getState().setSelected(null); // manual pan stops following
       const mPerPx = cameraState.viewWidth / el.clientWidth;
       const right = new THREE.Vector3().setFromMatrixColumn(cam.current.matrixWorld, 0).setY(0).normalize();
-      const fwd = new THREE.Vector3(-offset.current.x, 0, -offset.current.z).normalize();
+      const [ox, , oz] = isoOffset(0);
+      const a = (yaw.current * Math.PI) / 180;
+      const fwd = new THREE.Vector3(-(ox * Math.cos(a) + oz * Math.sin(a)), 0, -(-ox * Math.sin(a) + oz * Math.cos(a))).normalize();
       // screen-down is world "towards the camera"; ortho ground scale needs 1/sin(pitch) on y
       const pitchK = 1 / Math.sin((35 * Math.PI) / 180);
       cameraState.target.addScaledVector(right, -dx * mPerPx).addScaledVector(fwd, dy * mPerPx * pitchK);
@@ -55,7 +59,8 @@ export function IsoCamera() {
       cameraState.viewWidth = clampViewWidth(cameraState.viewWidth * (e.deltaY > 0 ? 1.12 : 1 / 1.12));
     };
     const key = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      const el2 = e.target as HTMLElement | null;
+      if (e.repeat || (el2 && (el2.tagName === "INPUT" || el2.tagName === "SELECT" || el2.tagName === "TEXTAREA" || el2.isContentEditable))) return;
       if (e.key === "q" || e.key === "Q") useWorld.getState().rotate(-1);
       if (e.key === "e" || e.key === "E") useWorld.getState().rotate(1);
     };
@@ -80,14 +85,25 @@ export function IsoCamera() {
     const a = selected ? agents[selected] : undefined;
     if (a) {
       const p = positionAt(a, performance.now());
-      cameraState.target.lerp(new THREE.Vector3(p.x, 0, p.z), Math.min(1, dt * 4));
+      if (Number.isFinite(p.x) && Number.isFinite(p.z)) {
+        const k = Math.min(1, dt * 4);
+        cameraState.target.x += (p.x - cameraState.target.x) * k;
+        cameraState.target.z += (p.z - cameraState.target.z) * k;
+      }
     }
-    const want = new THREE.Vector3(...isoOffset(yawIndex));
-    offset.current.lerp(want, Math.min(1, dt * 8)).setLength(200);
-    c.position.copy(cameraState.target).add(offset.current);
+    const goal = yawIndex * 90;
+    const diff = ((((goal - yaw.current) % 360) + 540) % 360) - 180; // shortest arc
+    yaw.current += diff * Math.min(1, dt * 8);
+    const [ox, oy, oz] = isoOffset(0);
+    const r = (yaw.current * Math.PI) / 180;
+    c.position.set(
+      cameraState.target.x + ox * Math.cos(r) + oz * Math.sin(r),
+      cameraState.target.y + oy,
+      cameraState.target.z - ox * Math.sin(r) + oz * Math.cos(r),
+    );
     c.lookAt(cameraState.target);
     const f = frustumFor(cameraState.viewWidth, size.width / Math.max(1, size.height));
-    if (c.left !== f.left || c.top !== f.top) {
+    if (c.left !== f.left || c.right !== f.right || c.top !== f.top || c.bottom !== f.bottom) {
       Object.assign(c, f);
       c.updateProjectionMatrix();
     }
