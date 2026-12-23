@@ -3,7 +3,7 @@
  * inside a district keeps using ordinary flat local coordinates (x east, z south, y up). */
 import * as THREE from "three";
 
-export const PLANET_RADIUS_M = 1000;
+export const PLANET_RADIUS_M = 3000;
 
 const rad = (d: number) => (d * Math.PI) / 180;
 

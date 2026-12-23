@@ -8,6 +8,8 @@ import { outlineMaterial, toonMaterial } from "../toon";
 import { PIECE_KINDS, assembleCity, type PieceInstance, type PieceKind } from "./assemble";
 import { OUTLINE_LARGE, OUTLINE_SMALL, SHAPED, TINTED, pieceGeometry } from "./pieces";
 
+/** Big shapes cast shadows; hundreds of window panes and door frames do not need to. */
+const CASTS: ReadonlySet<PieceKind> = new Set(["block", "roofFlat", "roofGable", "canopy", "trunk", "column", "pediment", "hedge", "fountain", "car", "awning"]);
 const OUTLINE_M = 0.09; // outline thickness in metres for unit pieces
 const tmp = new THREE.Object3D();
 const col = new THREE.Color();
@@ -68,7 +70,7 @@ function Instances({
       <instancedMesh
         ref={main}
         args={[geo, materialFor(kind), items.length]}
-        castShadow={shadows && kind !== "glassFloor" && kind !== "windowBand"}
+        castShadow={shadows && CASTS.has(kind)}
         receiveShadow={shadows}
       />
       {outline && <instancedMesh ref={ink} args={[geo, outlineMaterial(), items.length]} />}

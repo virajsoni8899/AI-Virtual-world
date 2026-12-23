@@ -29,8 +29,14 @@ export function visibleTags(
   return [...chosen];
 }
 
-export function showPlaceLabels(viewWidthM: number): boolean {
-  return viewWidthM >= ZOOMED_IN_M;
+export type LabelLevel = "street" | "places" | "zones" | "planet";
+
+/** What to name on screen at a camera height: people, then places, then city areas, then cities. */
+export function labelLevel(alt: number): LabelLevel {
+  if (alt < 55) return "street";
+  if (alt < 270) return "places";
+  if (alt < 900) return "zones";
+  return "planet";
 }
 
 /** The building to fade so the selected agent inside it stays visible, if any. */

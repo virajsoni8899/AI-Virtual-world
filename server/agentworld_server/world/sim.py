@@ -29,6 +29,8 @@ SPEECH_MEMORY_LINES = 10
 TALKING_TO_S = 30.0
 EMOTE_SHOWN_S = 10.0
 SIT_RANGE_M = 1.5
+PERSONAL_SPACE_M = 1.0
+STANDING_RINGS = ((1.25, 6), (2.5, 12))  # (metres from the anchor, how many people)
 EPS = 1e-9
 
 
@@ -180,10 +182,9 @@ class World:
             return []
         place = self.city.places[at]
         node = self.city.nodes[place.anchor]
-        self._agents[agent_id] = _Agent(agent_id, name, node.x, node.z, node.id, place.id)
-        ev = self._event(
-            "agent_joined", agent_id, place.id, {"name": name, "x": node.x, "z": node.z}
-        )
+        x, z = self._standing_spot(agent_id, node.id)
+        self._agents[agent_id] = _Agent(agent_id, name, x, z, node.id, place.id)
+        ev = self._event("agent_joined", agent_id, place.id, {"name": name, "x": x, "z": z})
         return [ev]
 
     def submit(self, intent: Intent) -> None:
@@ -274,12 +275,11 @@ class World:
                     }
                 )
         places = []
-        start = a.node or self.graph.nearest_node(a.x, a.z)
+        reach = self.graph.distances(self._entries(a))
         for p in sorted(self.city.places.values(), key=lambda p: p.id):
-            path = self.graph.find_path(start, p.anchor)
-            if path is None:
+            length = reach.get(p.anchor)
+            if length is None:
                 continue
-            length = math.hypot(*self._node_xy_delta(a, start)) + self.graph.path_length(path)
             places.append({"id": p.id, "name": p.name, "eta_s": self._eta_int(length)})
         return {
             "seq": self.last_seq,
@@ -323,10 +323,6 @@ class World:
         return {"seq": self.last_seq, "agents": agents}
 
     # --- internals ----------------------------------------------------------------------------
-
-    def _node_xy_delta(self, a: _Agent, node_id: str) -> tuple[float, float]:
-        n = self.city.nodes[node_id]
-        return (n.x - a.x, n.z - a.z)
 
     def _eta_int(self, length_m: float) -> int:
         return math.ceil(length_m / self.speed_mps - EPS)
@@ -391,6 +387,30 @@ class World:
             return self._emote(a, intent.params)
         raise _Reject("INVALID_PARAMS", f"action {intent.action!r} is not available yet")
 
+    def _standing_spot(self, agent_id: str, node_id: str) -> tuple[float, float]:
+        """Where to stand at a place: its anchor, or a free spot in a ring around it."""
+        n = self.city.nodes[node_id]
+        if node_id not in self._place_by_node:
+            return n.x, n.z
+        taken = [
+            o.move.points[-1] if o.move else (o.x, o.z)
+            for o in self._agents.values()
+            if o.id != agent_id
+        ]
+        spots = [(n.x, n.z)]
+        for radius, count in STANDING_RINGS:
+            for k in range(count):
+                angle = 2 * math.pi * k / count
+                spots.append((n.x + radius * math.cos(angle), n.z + radius * math.sin(angle)))
+        for x, z in spots:
+            if all(math.hypot(x - tx, z - tz) > PERSONAL_SPACE_M for tx, tz in taken):
+                return round(x, 3), round(z, 3)
+        return n.x, n.z
+
+    def _entries(self, a: _Agent) -> dict[str, float]:
+        """Nodes this agent can walk to first, with the distance to each."""
+        return {a.node: 0.0} if a.node else self.graph.entries(a.x, a.z)
+
     def _resolve(self, target: str) -> tuple[str, str | None]:
         if target in self.city.places:
             return self.city.places[target].anchor, target
@@ -401,7 +421,8 @@ class World:
             return target, self._place_by_node.get(target)
         if target in self._agents:
             o = self._agents[target]
-            node = o.node or self.graph.nearest_node(o.x, o.z)
+            ends = self._entries(o)  # the nearer end of the walkway they are on
+            node = min(ends, key=lambda n: (ends[n], n))
             return node, self._place_by_node.get(node)
         raise _Reject("UNKNOWN_TARGET", f"no such target {target!r}")
 
@@ -410,8 +431,7 @@ class World:
         if not isinstance(target, str) or not target:
             raise _Reject("INVALID_PARAMS", "move needs a string 'to'")
         goal, goal_place = self._resolve(target)
-        start = a.node or self.graph.nearest_node(a.x, a.z)
-        node_path = self.graph.find_path(start, goal)
+        node_path = self.graph.find_path_from(self._entries(a), goal)
         if node_path is None:
             raise _Reject("UNREACHABLE", f"{target!r} cannot be reached from here")
         points = [(a.x, a.z)]
@@ -419,6 +439,10 @@ class World:
             n = self.city.nodes[nid]
             if math.hypot(n.x - points[-1][0], n.z - points[-1][1]) > EPS:
                 points.append((n.x, n.z))
+        if a.node == goal:
+            points = points[:1]  # already there: stay on the spot
+        elif len(points) > 1:
+            points[-1] = self._standing_spot(a.id, goal)
         pre = self._stand_up(a)  # walking away from a bench stands you up first
         a.move = None
         if len(points) == 1:  # already there

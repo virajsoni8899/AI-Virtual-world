@@ -21,7 +21,7 @@ function buildTerrain(detail: number): THREE.BufferGeometry {
   for (let i = 0; i < pos.count; i++) {
     dir.fromBufferAttribute(pos, i).normalize();
     const h = elevationAt(dir);
-    const shown = Math.max(h, -6); // sea floor shallow enough to tint the water
+    const shown = Math.max(h, -12); // sea floor shallow enough to tint the water
     pos.setXYZ(i, dir.x * (R + shown), dir.y * (R + shown), dir.z * (R + shown));
     c.set(BIOME_COLOURS[colourAt(dir, h)]);
     colours.set([c.r, c.g, c.b], i * 3);
@@ -85,10 +85,10 @@ function Clouds() {
     for (let i = 0; i < 70; i++) {
       const n = new THREE.Vector3(rnd() * 2 - 1, (rnd() * 2 - 1) * 0.8, rnd() * 2 - 1).normalize();
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
-      const s = 18 + rnd() * 22;
+      const s = 50 + rnd() * 60;
       for (let k = 0; k < 4; k++) {
         const off = new THREE.Vector3((rnd() - 0.5) * 3 * s * 0.6, (rnd() - 0.3) * s * 0.3, (rnd() - 0.5) * 2 * s * 0.6).applyQuaternion(q);
-        out.push({ pos: n.clone().multiplyScalar(R + 140).add(off), q, s: s * (0.55 + rnd() * 0.5) });
+        out.push({ pos: n.clone().multiplyScalar(R + 420).add(off), q, s: s * (0.55 + rnd() * 0.5) });
       }
     }
     return out;
@@ -127,14 +127,15 @@ function Ocean() {
   });
   return (
     <mesh ref={ref} renderOrder={1}>
-      <sphereGeometry args={[R, 128, 96]} />
+      {/* a touch below R, so the sea can never show through the levelled city ground */}
+      <sphereGeometry args={[R - 2, 128, 96]} />
       <meshToonMaterial color="#4aa8ec" transparent opacity={0.82} />
     </mesh>
   );
 }
 
 export function Planet({ outlines }: { outlines: boolean }) {
-  const terrain = useMemo(() => buildTerrain(72), []);
+  const terrain = useMemo(() => buildTerrain(84), []);
   return (
     <group>
       <mesh geometry={terrain} material={toonMaterial("#ffffff", { vertexColors: true })} receiveShadow />

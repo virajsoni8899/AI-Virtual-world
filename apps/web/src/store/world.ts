@@ -46,8 +46,21 @@ export interface CityMap {
   nodes: { id: string; x: number; z: number }[];
   edges: [string, string][];
   places: { id: string; name: string; description: string; anchor: string; indoor: boolean }[];
-  buildings: { id: string; place: string | null; x: number; z: number; w: number; d: number; h: number; style?: string }[];
+  buildings: { id: string; place: string | null; x: number; z: number; w: number; d: number; h: number; style?: string; front?: string }[];
   objects: { id: string; kind: string; name: string; node: string; verbs: string[] }[];
+  /** Streets for cars; people walk on `nodes`/`edges`. */
+  roads?: RoadMap;
+  /** Scenery with a position: fountain, pond, field, plot, parked cars. */
+  features?: { kind: string; x: number; z: number; scale?: number; w?: number; d?: number }[];
+  zones?: { name: string; x: number; z: number }[];
+}
+
+export interface RoadMap {
+  width: number;
+  pavement: number;
+  nodes: { id: string; x: number; z: number }[];
+  edges: [string, string][];
+  crossings: [string, string][]; // pairs of walk nodes on either side of a street
 }
 
 export interface FeedItem {

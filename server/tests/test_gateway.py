@@ -297,4 +297,4 @@ def test_say_over_websocket(client: TestClient) -> None:
         heard = read_until(b, is_event("said"))
         assert heard["data"]["to"] == b_id
         assert heard["data"]["text"]["text"] == "hello ilex"
-        assert heard["data"]["distance_m"] == 0.0
+        assert heard["data"]["distance_m"] < 3  # side by side, not on one spot

@@ -36,16 +36,16 @@ function gableRoof(): THREE.BufferGeometry {
 
 function canopy(): THREE.BufferGeometry {
   const a = new THREE.IcosahedronGeometry(0.5, 1);
-  const b = at(new THREE.IcosahedronGeometry(0.34, 1), 0.32, -0.12, 0.1);
-  const c = at(new THREE.IcosahedronGeometry(0.32, 1), -0.3, -0.1, -0.12);
-  const d = at(new THREE.IcosahedronGeometry(0.28, 1), 0.05, 0.3, -0.05);
+  const b = at(new THREE.IcosahedronGeometry(0.34, 0), 0.32, -0.12, 0.1);
+  const c = at(new THREE.IcosahedronGeometry(0.32, 0), -0.3, -0.1, -0.12);
+  const d = at(new THREE.IcosahedronGeometry(0.28, 0), 0.05, 0.3, -0.05);
   return mergeGeometries([a, b, c, d].map((g) => g.toNonIndexed()), false);
 }
 
 function lamp(): THREE.BufferGeometry {
   return mergeGeometries([
     painted(at(new THREE.CylinderGeometry(0.06, 0.09, 4.2, 6), 0, 2.1, 0), "#3d4566"),
-    painted(at(new THREE.SphereGeometry(0.32, 12, 8), 0, 4.35, 0), "#fff6c2"),
+    painted(at(new THREE.SphereGeometry(0.32, 7, 5), 0, 4.35, 0), "#fff6c2"),
   ]);
 }
 

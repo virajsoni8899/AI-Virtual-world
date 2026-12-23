@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CityMap } from "../../store/world";
-import { ROAD_W, SIDEWALK_W, type Layout, type Strip } from "../scene/layout";
+import { BLOCK, ROAD_W, SIDEWALK_W, type Layout } from "../scene/layout";
 import { PALETTE, toonMaterial } from "./toon";
 
 function flatRect(x: number, z: number, w: number, d: number, angle: number, y: number): THREE.BufferGeometry {
@@ -21,36 +21,44 @@ function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   return g;
 }
 
-function roadParts(roads: Strip[], intersections: Layout["intersections"]) {
+const PAVED = new Set(["office", "tower", "mall", "shop", "cafe", "factory", "warehouse", "police"]);
+
+function streetParts(layout: Layout) {
   const asphalt: THREE.BufferGeometry[] = [];
   const pave: THREE.BufferGeometry[] = [];
   const marks: THREE.BufferGeometry[] = [];
-  for (const r of roads) {
+  const off = ROAD_W / 2 + SIDEWALK_W / 2;
+  for (const r of layout.roads) {
     const inner = r.length - ROAD_W;
     asphalt.push(flatRect(r.x, r.z, inner, ROAD_W, r.angle, 0.02));
     const along = { x: Math.cos(-r.angle), z: Math.sin(-r.angle) };
     const side = { x: -along.z, z: along.x };
     for (const s of [-1, 1]) {
-      const off = ROAD_W / 2 + SIDEWALK_W / 2;
       pave.push(flatRect(r.x + side.x * off * s, r.z + side.z * off * s, inner, SIDEWALK_W, r.angle, 0.06));
+      // stop line for the lane arriving at this end
+      const t = s * (inner / 2 - SIDEWALK_W - 0.5);
+      const o = (s * ROAD_W) / 4;
+      marks.push(flatRect(r.x + along.x * t + side.x * o, r.z + along.z * t + side.z * o, 0.35, ROAD_W / 2 - 0.4, r.angle, 0.035));
     }
-    for (let t = -inner / 2 + 1.5; t < inner / 2 - 1.5; t += 4) {
-      marks.push(flatRect(r.x + along.x * t, r.z + along.z * t, 2, 0.22, r.angle, 0.03));
-    }
-    for (const s of [-1, 1]) {
-      // zebra crossing near each end
-      for (let k = -2; k <= 2; k++) {
-        const t = s * (inner / 2 - 1.2);
-        const o = k * 1.0;
-        marks.push(flatRect(r.x + along.x * t + side.x * o, r.z + along.z * t + side.z * o, 1.6, 0.5, r.angle, 0.03));
-      }
+    const dashes = inner / 2 - SIDEWALK_W - 1.5;
+    for (let t = -dashes; t <= dashes - 2; t += 4) {
+      marks.push(flatRect(r.x + along.x * (t + 1), r.z + along.z * (t + 1), 2, 0.2, r.angle, 0.035));
     }
   }
-  for (const i of intersections) {
+  for (const c of layout.crossings) {
+    // zebra: stripes side by side along the way people walk
+    const along = { x: Math.cos(-c.angle), z: Math.sin(-c.angle) };
+    for (let t = -ROAD_W / 2 + 0.5; t < ROAD_W / 2; t += 1) {
+      marks.push(flatRect(c.x + along.x * t, c.z + along.z * t, 0.5, SIDEWALK_W - 0.5, c.angle, 0.035));
+    }
+  }
+  for (const i of layout.intersections) {
     asphalt.push(flatRect(i.x, i.z, ROAD_W, ROAD_W, 0, 0.021));
-    const off = ROAD_W / 2 + SIDEWALK_W / 2;
     for (const [sx, sz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
       pave.push(flatRect(i.x + sx * off, i.z + sz * off, SIDEWALK_W, SIDEWALK_W, 0, 0.06));
+    }
+    for (const [dx, dz] of i.closed) {
+      pave.push(flatRect(i.x + dx * off, i.z + dz * off, dx ? SIDEWALK_W : ROAD_W, dx ? ROAD_W : SIDEWALK_W, 0, 0.06));
     }
   }
   return { asphalt: merged(asphalt), pave: merged(pave), marks: merged(marks) };
@@ -58,46 +66,67 @@ function roadParts(roads: Strip[], intersections: Layout["intersections"]) {
 
 export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
   const geo = useMemo(() => {
-    const size = map.size_m + 8; // sits on levelled planet ground of the same green
     const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-    const roads = roadParts(layout.roads, layout.intersections);
-    const paths = merged(layout.paths.map((p) => flatRect(p.x, p.z, p.length, 2.2, p.angle, 0.04)));
-    const plaza = map.places.find((p) => p.id === "loc:plaza");
-    const square = map.places.find((p) => p.id === "loc:square");
-    const park = map.places.find((p) => p.id === "loc:park");
-    const at = (id?: string) => (id ? nodes.get(id) : undefined);
-    const squares: THREE.BufferGeometry[] = [];
-    const pn = at(plaza?.anchor);
-    if (pn) squares.push(flatRect(pn.x, pn.z, 15, 15, 0, 0.08));
-    const sn = at(square?.anchor);
-    const squareGeo = sn ? flatRect(sn.x, sn.z, 12, 12, 0, 0.08) : null;
-    const plotPlace = map.places.find((p) => p.id.startsWith("loc:plot"));
-    const pl = at(plotPlace?.anchor);
-    const plotGeo = pl ? flatRect(pl.x, pl.z, 12, 12, 0, 0.05) : null;
-    const kn = at(park?.anchor);
-    const parkGeo = kn ? flatRect(kn.x, kn.z, 15, 15, 0, 0.01) : null;
+    const size = BLOCK - ROAD_W - SIDEWALK_W * 2;
+    /** The inside of the block (between the pavements) that a point is in. */
+    const block = (p: { x: number; z: number }, y: number) =>
+      flatRect(Math.round(p.x / BLOCK) * BLOCK, Math.round(p.z / BLOCK) * BLOCK, size, size, 0, y);
+    const blockOf = (id: string) => {
+      const n = nodes.get(map.places.find((p) => p.id === id)?.anchor ?? "");
+      return n ? block(n, 0.05) : null;
+    };
+    const yards = new Map<string, THREE.BufferGeometry>();
+    for (const b of layout.buildings) {
+      const key = `${Math.round(b.x / BLOCK)},${Math.round(b.z / BLOCK)}`;
+      if (b.style && PAVED.has(b.style) && !yards.has(key)) yards.set(key, block(b, 0.03));
+    }
+    const plots: THREE.BufferGeometry[] = [];
+    const fields: THREE.BufferGeometry[] = [];
+    const lines: THREE.BufferGeometry[] = [];
+    for (const f of map.features ?? []) {
+      const { x, z, w = 0, d = 0 } = f;
+      if (f.kind === "plot") plots.push(flatRect(x, z, w, d, 0, 0.05));
+      if (f.kind !== "field") continue;
+      for (let k = 0; k < 6; k++) if (k % 2) fields.push(flatRect(x - w / 2 + (w / 6) * (k + 0.5), z, w / 6, d, 0, 0.05));
+      for (const s of [-1, 1]) {
+        lines.push(flatRect(x, z + (s * d) / 2, w, 0.2, 0, 0.07), flatRect(x + (s * w) / 2, z, 0.2, d, 0, 0.07));
+        lines.push(flatRect(x + s * (w / 2 - 3), z, 0.2, d / 2, 0, 0.07));
+        for (const e of [-1, 1]) lines.push(flatRect(x + s * (w / 2 - 1.5), z + (e * d) / 4, 3, 0.2, 0, 0.07));
+      }
+      lines.push(flatRect(x, z, 0.2, d, 0, 0.07));
+      const ring = new THREE.RingGeometry(2.4, 2.6, 32).rotateX(-Math.PI / 2);
+      ring.translate(x, 0.07, z);
+      lines.push(ring);
+    }
     return {
-      ground: new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2),
-      ...roads,
-      paths,
-      plaza: merged(squares),
-      square: squareGeo,
-      park: parkGeo,
-      plot: plotGeo,
+      ...streetParts(layout),
+      paths: merged(layout.paths.map((p) => flatRect(p.x, p.z, p.length + 1.6, 1.8, p.angle, 0.056))),
+      yards: merged([...yards.values()]),
+      plaza: blockOf("loc:plaza"),
+      square: blockOf("loc:square"),
+      park: blockOf("loc:park"),
+      plots: merged(plots),
+      fields: merged(fields),
+      lines: merged(lines),
     };
   }, [map, layout]);
 
+  const surface = (g: THREE.BufferGeometry | null, colour: string) =>
+    g && <mesh geometry={g} material={toonMaterial(colour)} receiveShadow />;
   return (
     <group>
       {/* no flat ground plate: the planet's levelled terrain is the grass (no square edges) */}
-      {geo.plot && <mesh geometry={geo.plot} material={toonMaterial("#c9a27a")} receiveShadow />}
-      {geo.park && <mesh geometry={geo.park} material={toonMaterial(PALETTE.grassPark)} receiveShadow />}
-      {geo.asphalt && <mesh geometry={geo.asphalt} material={toonMaterial(PALETTE.road)} receiveShadow />}
-      {geo.pave && <mesh geometry={geo.pave} material={toonMaterial(PALETTE.pavement)} receiveShadow />}
-      {geo.marks && <mesh geometry={geo.marks} material={toonMaterial(PALETTE.marking)} />}
-      {geo.paths && <mesh geometry={geo.paths} material={toonMaterial(PALETTE.path)} receiveShadow />}
-      {geo.plaza && <mesh geometry={geo.plaza} material={toonMaterial(PALETTE.plaza)} receiveShadow />}
-      {geo.square && <mesh geometry={geo.square} material={toonMaterial(PALETTE.square)} receiveShadow />}
+      {surface(geo.yards, "#ddd8cf")}
+      {surface(geo.plots, "#c9a27a")}
+      {surface(geo.park, PALETTE.grassPark)}
+      {surface(geo.fields, "#7cc26a")}
+      {surface(geo.lines, "#ffffff")}
+      {surface(geo.asphalt, PALETTE.road)}
+      {surface(geo.pave, PALETTE.pavement)}
+      {surface(geo.marks, PALETTE.marking)}
+      {surface(geo.plaza, PALETTE.plaza)}
+      {surface(geo.square, PALETTE.square)}
+      {surface(geo.paths, PALETTE.path)}
     </group>
   );
 }

@@ -9,11 +9,13 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { positionAt, useWorld } from "../../store/world";
 import { PLANET_RADIUS_M, type DistrictFrame } from "./sphere";
-import { elevationAt } from "./terrain";
+import { LEVEL_ANGLE, elevationAt } from "./terrain";
 
 const R = PLANET_RADIUS_M;
 export const MIN_ALT = 7;
-export const MAX_ALT = 3400;
+export const MAX_ALT = 10200;
+/** How high the camera arrives above a district: the middle of the city fills the view. */
+export const CITY_ALT = 210;
 
 export interface PlanetCamState {
   dir: THREE.Vector3;
@@ -29,19 +31,19 @@ export const planetCam: PlanetCamState = {
   fly: null,
 };
 
-/** Pitch (degrees above the horizon) for a height: 90 far away, ~38 for districts, ~16 at street. */
+/** Pitch (degrees above the horizon) for a height: 90 far away, ~40 for the city, ~16 at street. */
 export function pitchFor(alt: number): number {
   const l = Math.log(alt);
   const lerp = (a: number, b: number, t: number) => a + (b - a) * THREE.MathUtils.clamp(t, 0, 1);
-  if (alt >= 1100) return 90;
-  if (alt >= 170) return lerp(38, 90, (l - Math.log(170)) / (Math.log(1100) - Math.log(170)));
-  return lerp(16, 38, (l - Math.log(MIN_ALT * 2)) / (Math.log(170) - Math.log(MIN_ALT * 2)));
+  if (alt >= 2600) return 90;
+  if (alt >= 260) return lerp(42, 90, (l - Math.log(260)) / (Math.log(2600) - Math.log(260)));
+  return lerp(16, 42, (l - Math.log(MIN_ALT * 2)) / (Math.log(260) - Math.log(MIN_ALT * 2)));
 }
 
 /** Ground height under a direction, on the flat district plane if inside one. */
 function groundAt(dir: THREE.Vector3, frame: DistrictFrame): number {
   const c = dir.dot(frame.normal);
-  const inside = Math.acos(THREE.MathUtils.clamp(c, -1, 1)) < 0.09;
+  const inside = Math.acos(THREE.MathUtils.clamp(c, -1, 1)) < LEVEL_ANGLE;
   return inside ? R / c - R : Math.max(0, elevationAt(dir));
 }
 

@@ -244,3 +244,74 @@ def test_remembered_action_ids_are_capped_per_agent(tiny_city: City) -> None:
     assert w.seen_count(A) == 3
     w.submit(Intent(A, "w4", "wait", {}))  # recent: still a duplicate
     assert w.step().acks[0].status == "duplicate"
+
+
+def test_redirected_agent_stays_on_the_path_it_is_walking() -> None:
+    """Changing your mind mid-street must not send you across the road to a nearer node."""
+    from agentworld_server.world.city import parse_city
+
+    city = parse_city(
+        {
+            "version": 1,
+            "size_m": 120,
+            # long pavement w--e; "door" is on the other side of the road, 10 m from its middle
+            "nodes": [
+                {"id": "node:w", "x": -20, "z": 0},
+                {"id": "node:e", "x": 20, "z": 0},
+                {"id": "node:door", "x": 0, "z": 10},
+                {"id": "node:far", "x": 20, "z": 10},
+            ],
+            "edges": [
+                ["node:w", "node:e"],
+                ["node:e", "node:far"],
+                ["node:far", "node:door"],
+            ],
+            "places": [
+                {"id": "loc:w", "name": "W", "description": "", "anchor": "node:w"},
+                {"id": "loc:e", "name": "E", "description": "", "anchor": "node:e"},
+                {"id": "loc:door", "name": "D", "description": "", "anchor": "node:door"},
+            ],
+        }
+    )
+    w = World(city)
+    w.spawn(A, "Wren", at="loc:w")
+    w.submit(Intent(A, "1", "move", {"to": "loc:e"}))
+    run(w, 140)  # about the middle of the pavement
+    w.submit(Intent(A, "2", "move", {"to": "loc:door"}))
+    started = events_of([w.step()], "move_started")[0]
+    assert started.data["node_path"] == ["node:e", "node:far", "node:door"]
+    # turning back the way you came is allowed, without first walking to the far end
+    w.submit(Intent(A, "3", "move", {"to": "loc:w"}))
+    back = events_of([w.step()], "move_started")[0]
+    assert back.data["node_path"] == ["node:w"]
+
+
+def test_place_etas_match_the_walk(tiny_city: City) -> None:
+    w = World(tiny_city)
+    w.spawn(A, "Wren", at="loc:a")
+    etas = {p["id"]: p["eta_s"] for p in w.observe(A)["places"]}
+    assert etas["loc:c"] == 10 and etas["loc:b"] == 5
+    assert "loc:island" not in etas
+
+
+def test_people_at_the_same_place_do_not_stand_inside_each_other(tiny_city: City) -> None:
+    import math
+
+    w = World(tiny_city)
+    ids = [f"agt_{i}" for i in range(12)]
+    for i in ids[:6]:
+        w.spawn(i, i, at="loc:c")
+    for i in ids[6:]:
+        w.spawn(i, i, at="loc:a")
+        w.submit(Intent(i, f"m{i}", "move", {"to": "loc:c"}))
+    run(w, 130)
+    spots = [w.agent_state(i) for i in ids]
+    assert all(s.place == "loc:c" for s in spots)
+    for n, p in enumerate(spots):
+        assert math.hypot(p.x - 7, p.z - 7) < 3
+        for q in spots[n + 1 :]:
+            assert math.hypot(p.x - q.x, p.z - q.z) > 0.9
+    # asking to go where you already are does not shuffle you about
+    w.submit(Intent(ids[3], "again", "move", {"to": "loc:c"}))
+    ev = events_of([w.step()], "arrived")[0]
+    assert (ev.data["x"], ev.data["z"]) == (round(spots[3].x, 3), round(spots[3].z, 3))

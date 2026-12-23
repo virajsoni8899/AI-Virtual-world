@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { positionAt, useWorld, type AgentView, type CityMap } from "../../store/world";
 import { appearanceFor } from "../scene/appearance";
 import { DISPLAY_SCALE } from "./crowd/rig";
+import type { LabelLevel } from "./labels";
 import type { DistrictFrame } from "../planet/sphere";
 import { DISTRICTS, type District } from "../planet/terrain";
 
@@ -65,14 +66,12 @@ function AgentTag({ agent, selected }: { agent: AgentView; selected: boolean }) 
 /** Plain DOM layer over the canvas (render it as a sibling of <Canvas>). */
 export function TagLayer({
   ids,
-  showPlaces,
-  showDistricts,
+  level,
   map,
   onDistrict,
 }: {
   ids: readonly string[];
-  showPlaces: boolean;
-  showDistricts: boolean;
+  level: LabelLevel;
   map: CityMap;
   onDistrict: (d: District) => void;
 }) {
@@ -80,7 +79,7 @@ export function TagLayer({
   const selected = useWorld((s) => s.selected);
   return (
     <div className="tag-layer">
-      {showDistricts &&
+      {level === "planet" &&
         DISTRICTS.map((d) => (
           <div key={d.id} className="tag-anchor" ref={register(`district:${d.id}`)}>
             <button className="districttag" onClick={() => onDistrict(d)}>
@@ -88,7 +87,13 @@ export function TagLayer({
             </button>
           </div>
         ))}
-      {showPlaces &&
+      {level === "zones" &&
+        map.zones?.map((z) => (
+          <div key={z.name} className="tag-anchor" ref={register(`zone:${z.name}`)}>
+            <div className="zonetag">{z.name}</div>
+          </div>
+        ))}
+      {level === "places" &&
         map.places.map((p) => (
           <div key={p.id} className="tag-anchor" ref={register(`place:${p.id}`)}>
             <div className="placetag">{p.name}</div>
@@ -107,6 +112,7 @@ export function TagProjector({ map, frame }: { map: CityMap; frame: DistrictFram
   const normal = new THREE.Vector3();
   const toCam = new THREE.Vector3();
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+  const heights = new Map(map.buildings.map((b) => [b.place, b.h]));
   useFrame(() => {
     const agents = useWorld.getState().agents;
     const now = performance.now();
@@ -114,6 +120,10 @@ export function TagProjector({ map, frame }: { map: CityMap; frame: DistrictFram
       const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
       if (kind === "district") {
         v.set(0, 30, 0); // the district's own label floats above its centre
+      } else if (kind === "zone") {
+        const zone = map.zones?.find((k) => k.name === id);
+        if (!zone) continue;
+        v.set(zone.x, 30, zone.z);
       } else if (kind === "agent") {
         const a = agents[id];
         if (!a) continue;
@@ -124,7 +134,7 @@ export function TagProjector({ map, frame }: { map: CityMap; frame: DistrictFram
         const place = map.places.find((p) => p.id === id);
         const n = place && nodes.get(place.anchor);
         if (!place || !n) continue;
-        v.set(n.x, place.indoor ? 11 : 5, n.z);
+        v.set(n.x, (heights.get(place.id) ?? 3) + 3, n.z);
       }
       v.applyQuaternion(frame.quaternion).add(frame.origin); // district -> planet coordinates
       normal.copy(v).normalize();

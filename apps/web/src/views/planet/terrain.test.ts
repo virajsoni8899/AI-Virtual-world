@@ -11,7 +11,7 @@ describe("terrain", () => {
 
   it("puts the City Centre on dry, levelled ground", () => {
     const frame = districtFrame(CITY_CENTRE.lat, CITY_CENTRE.lon);
-    for (const [x, z] of [[0, 0], [55, 55], [-55, 40], [40, -55]]) {
+    for (const [x, z] of [[0, 0], [150, 150], [-150, 140], [140, -150]]) {
       const p = localToWorld(frame, x, 0, z);
       const dir = p.clone().normalize();
       // terrain under the district reaches just below the flat district ground (no gaps)
@@ -21,20 +21,28 @@ describe("terrain", () => {
     }
   });
 
+  it("grows grass, not beach, on the levelled ground around a city", () => {
+    const frame = districtFrame(CITY_CENTRE.lat, CITY_CENTRE.lon);
+    for (const [x, z] of [[0, 0], [30, -40], [150, 150]]) {
+      const dir = localToWorld(frame, x, 0, z).normalize();
+      expect(colourAt(dir, elevationAt(dir))).toBe("grass");
+    }
+  });
+
   it("has snowy poles and mountains somewhere", () => {
     expect(colourAt(latLonToUnit(88, 0), 10)).toBe("snow");
     let highest = 0;
     for (let lat = -70; lat <= 70; lat += 4) {
       for (let lon = -180; lon < 180; lon += 4) highest = Math.max(highest, elevationAt(latLonToUnit(lat, lon)));
     }
-    expect(highest).toBeGreaterThan(25);
+    expect(highest).toBeGreaterThan(60);
   });
 
   it("colours by height: water, sand, grass, rock", () => {
     const dir = latLonToUnit(0, 0);
-    expect(colourAt(dir, -5)).toBe("deep");
+    expect(colourAt(dir, -9)).toBe("deep");
     expect(colourAt(dir, 0.5)).toBe("sand");
     expect(colourAt(dir, 8)).toBe("grass");
-    expect(colourAt(dir, 40)).toBe("rock");
+    expect(colourAt(dir, 80)).toBe("rock");
   });
 });

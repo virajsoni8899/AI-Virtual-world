@@ -105,11 +105,12 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 }
 
 .map2d { background: #1b1e28; }
-.map2d-street { stroke: #4b5063; stroke-width: 2.4; stroke-linecap: round; }
+.map2d-road { stroke: #4b5063; stroke-width: 7; stroke-linecap: square; }
+.map2d-street { stroke: #8d8672; stroke-width: 0.7; stroke-linecap: round; }
 .map2d-building { fill: #2b2f3d; stroke: #3a3f52; stroke-width: 0.3; }
-.map2d-place { fill: #c9c4b8; font-size: 2.6px; text-anchor: middle; }
+.map2d-place { fill: #c9c4b8; font-size: 4.6px; text-anchor: middle; }
 .map2d-agent { stroke: #14161e; stroke-width: 0.4; }
-.map2d-name { fill: #ffffff; font-size: 2.2px; text-anchor: middle; font-weight: 600; }
+.map2d-name { fill: #ffffff; font-size: 4px; text-anchor: middle; font-weight: 600; }
 
 .above-head { display: flex; flex-direction: column; align-items: center; gap: 4px; transform: translateY(-50%); }
 .bubble {
@@ -134,6 +135,10 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 .tag-anchor > * { position: absolute; transform: translate(-50%, -100%); }
 .tag-anchor > .above-head { transform: translate(-50%, -100%); }
 
+.zonetag {
+  padding: 7px 16px; border-radius: 999px; font-size: 14px; font-weight: 800; white-space: nowrap;
+  color: #1e2030; background: rgba(255,255,255,0.94); box-shadow: 0 4px 16px rgba(0,0,0,0.3); user-select: none;
+}
 .districttag {
   pointer-events: auto; cursor: pointer; border: 0; padding: 6px 14px; border-radius: 999px;
   font: 700 14px Inter, system-ui, sans-serif; color: #1e2030; background: #ffffff;

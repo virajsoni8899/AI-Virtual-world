@@ -7,7 +7,9 @@ export const SEA_LEVEL_M = 0;
 /** Where the City Centre district sits. */
 export const CITY_CENTRE = { lat: 18, lon: 24 };
 /** Half-width of a district patch (metres); the levelled area reaches a bit past its corners. */
-export const DISTRICT_HALF_M = 64;
+export const DISTRICT_HALF_M = 155;
+/** Heights and depths are tuned for a 1 km planet and scaled up with it (gently). */
+const RELIEF = 2;
 
 export interface District {
   id: string;
@@ -48,7 +50,7 @@ function fbm(p: THREE.Vector3, octaves: number, freq: number): number {
 }
 
 const districtNormals = DISTRICTS.map((d) => latLonToUnit(d.lat, d.lon));
-const LEVEL_ANGLE = Math.atan((DISTRICT_HALF_M * Math.SQRT2 + 6) / PLANET_RADIUS_M);
+export const LEVEL_ANGLE = Math.atan((DISTRICT_HALF_M * Math.SQRT2 + 50) / PLANET_RADIUS_M);
 const BLEND_ANGLE = LEVEL_ANGLE * 2.2;
 
 /** Natural ground height (metres above sea level) before district levelling. */
@@ -63,7 +65,7 @@ function natural(dir: THREE.Vector3): number {
     const a = Math.acos(THREE.MathUtils.clamp(dir.dot(n), -1, 1));
     if (a < BLEND_ANGLE * 1.6) h = Math.max(h, 6 * (1 - a / (BLEND_ANGLE * 1.6)) + 2);
   }
-  return h;
+  return h * RELIEF;
 }
 
 /** Ground height in metres above the sphere radius for a unit direction from the centre. */
@@ -88,10 +90,11 @@ export type Biome = "deep" | "shallow" | "sand" | "grass" | "forest" | "rock" | 
 export function colourAt(dir: THREE.Vector3, h: number): Biome {
   const lat = Math.abs(Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1))) * (180 / Math.PI);
   if (lat > 72 + noise3(dir.x * 9, dir.y * 9, dir.z * 9) * 4) return "snow";
-  if (h < -3) return "deep";
+  if (districtNormals.some((n) => dir.dot(n) > Math.cos(LEVEL_ANGLE * 1.2))) return "grass"; // city lawns
+  if (h < -3 * RELIEF) return "deep";
   if (h < 0) return "shallow";
   if (h < 1.5) return "sand";
-  if (h > 34) return h > 52 ? "snow" : "rock";
+  if (h > 34 * RELIEF) return h > 52 * RELIEF ? "snow" : "rock";
   return noise3(dir.x * 40, dir.y * 40, dir.z * 40) > 0.25 ? "forest" : "grass";
 }
 

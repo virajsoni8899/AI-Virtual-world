@@ -3,7 +3,7 @@
  * Style follows the owner's reference: cream/white walls, blue glass, red/blue/orange roofs,
  * framed windows, doors with steps, awnings, columns, roof units. */
 import type { CityMap } from "../../../store/world";
-import type { BuildingSpec, Layout } from "../../scene/layout";
+import { BLOCK, type BuildingSpec, type Layout } from "../../scene/layout";
 
 export const PIECE_KINDS = [
   "block",
@@ -48,7 +48,7 @@ export interface PieceInstance {
   building?: string;
 }
 
-export const STYLES = ["cafe", "library", "tower", "office", "hospital", "mall", "apartment", "house", "shop", "civic"] as const;
+export const STYLES = ["cafe", "library", "tower", "office", "hospital", "mall", "apartment", "house", "shop", "civic", "police", "school", "lab", "factory", "warehouse"] as const;
 export type BuildingStyle = (typeof STYLES)[number];
 
 const BODY: Record<BuildingStyle, string> = {
@@ -62,6 +62,11 @@ const BODY: Record<BuildingStyle, string> = {
   house: "#fbf3e4",
   shop: "#e9e3f8",
   civic: "#f4ead6",
+  police: "#eef3fa",
+  school: "#cf6a50",
+  lab: "#f4f8fa",
+  factory: "#d9c3a5",
+  warehouse: "#b9c6d2",
 };
 const ROOF_FLAT: Record<BuildingStyle, string> = {
   cafe: "#7d3a2c",
@@ -74,12 +79,17 @@ const ROOF_FLAT: Record<BuildingStyle, string> = {
   house: "#e05a4f",
   shop: "#b9aef5",
   civic: "#d8cbb0",
+  police: "#2f5fb3",
+  school: "#8a4334",
+  lab: "#9fd0d8",
+  factory: "#8d8f98",
+  warehouse: "#5f7f9c",
 };
+const SHOP_WALLS = ["#ffd9c2", "#cfe8ff", "#fff0b8", "#d8f0cf", "#f3d3e6"];
 const HOUSE_ROOFS = ["#e05a4f", "#3d6fd6", "#f08a3c"];
 const GLASS = "#7fb4e6";
 const GLASS_LIT = "#ffe9a8";
 const CANOPY = ["#ffb7d0", "#7cc26a", "#8fd17a", "#ffc8dc", "#6fb85e"];
-const CARS = ["#e74c3c", "#f1c40f", "#3498db", "#ffffff", "#2ecc71", "#e67e22", "#9b59b6", "#34495e"];
 const FLOOR_H = 3.2;
 const GROUND_FLOOR_H = 3.6;
 
@@ -98,16 +108,13 @@ export function styleOf(b: BuildingSpec): BuildingStyle {
   return "shop";
 }
 
-/** y-rotation of the side facing the street the building's door path leads to (else the centre). */
-function frontOf(map: CityMap, b: BuildingSpec): number {
-  const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-  const place = map.places.find((p) => p.id === b.place);
-  const edge = place && map.edges.find(([a, c]) => a === place.anchor || c === place.anchor);
-  const other = edge && place ? nodes.get(edge[0] === place.anchor ? edge[1] : edge[0]) : undefined;
-  const dx = other ? other.x - b.x : -b.x;
-  const dz = other ? other.z - b.z : -b.z;
-  if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? Math.PI / 2 : -Math.PI / 2;
-  return dz > 0 ? 0 : Math.PI;
+const FRONT: Record<string, number> = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 };
+
+/** y-rotation of the side with the door; without one, the side facing the city centre. */
+function frontOf(b: BuildingSpec): number {
+  if (b.front && b.front in FRONT) return FRONT[b.front];
+  if (Math.abs(b.x) > Math.abs(b.z)) return b.x < 0 ? Math.PI / 2 : -Math.PI / 2;
+  return b.z < 0 ? 0 : Math.PI;
 }
 
 function hash(i: number): number {
@@ -139,13 +146,15 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
   const add = (kind: PieceKind, p: PieceInstance) => out[kind].push(p);
   let seed = 1;
   let houseNo = 0;
+  let shopNo = 0;
 
   for (const b of layout.buildings) {
     const style = styleOf(b);
     const glassy = style === "office" || style === "tower";
+    const wall = style === "shop" ? SHOP_WALLS[shopNo++ % SHOP_WALLS.length] : BODY[style];
     const base = style === "cafe" || style === "library" ? GROUND_FLOOR_H : 0;
     const height = Math.max(b.h, base + FLOOR_H);
-    const front = frontOf(map, b);
+    const front = frontOf(b);
     const nx = Math.sin(front);
     const nz = Math.cos(front);
     const half = Math.abs(nx) > 0.5 ? b.w / 2 : b.d / 2;
@@ -156,9 +165,9 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
     if (base > 0) {
       add("glassFloor", { x: b.x, y: base / 2, z: b.z, sx: b.w, sy: base, sz: b.d, rotY: 0, color: "#cfe9f7", ...tag });
     }
-    add("block", { x: b.x, y: base + (height - base) / 2, z: b.z, sx: b.w, sy: height - base, sz: b.d, rotY: 0, color: BODY[style], ...tag });
+    add("block", { x: b.x, y: base + (height - base) / 2, z: b.z, sx: b.w, sy: height - base, sz: b.d, rotY: 0, color: wall, ...tag });
 
-    const floors = Math.max(1, Math.floor((height - base) / FLOOR_H));
+    const floors = style === "warehouse" ? 0 : Math.max(1, Math.floor((height - base) / FLOOR_H));
     for (const s of sides(b)) {
       for (let f = 0; f < floors; f++) {
         const y = base + 1.8 + f * FLOOR_H;
@@ -170,7 +179,7 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
           });
           continue;
         }
-        const n = Math.max(1, Math.floor(s.len / 2.6));
+        const n = Math.max(1, Math.floor(s.len / (style === "factory" ? 4 : 2.9)));
         for (let i = 0; i < n; i++) {
           const t = (i - (n - 1) / 2) * (s.len / n);
           const isDoor = f === 0 && s.rot === front && Math.abs(t) < s.len / n / 2 && base === 0;
@@ -192,22 +201,33 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
       }
     }
 
-    // door + steps on the front (not for buildings with a glass ground floor)
-    if (base === 0) {
-      const d = atFront(0.08);
-      add("door", { x: d.x, y: 1.15, z: d.z, sx: style === "mall" || glassy ? 2.4 : 1.4, sy: 2.3, sz: 0.15, rotY: front, color: glassy || style === "mall" ? "#9cc9ee" : "#8a5a3c", ...tag });
+    // door + steps on the front
+    {
+      const wide = style === "mall" || glassy || style === "hospital" || style === "police";
+      const big = style === "warehouse" || style === "factory";
+      const d = atFront(style === "mall" ? 0.2 : 0.08);
+      add("door", { x: d.x, y: big ? 1.9 : 1.15, z: d.z, sx: big ? 4.5 : wide ? 2.4 : 1.4, sy: big ? 3.8 : 2.3, sz: 0.15, rotY: front, color: big ? "#7d8794" : wide ? "#5b93c9" : "#8a5a3c", ...tag });
       const st = atFront(0.45);
-      add("steps", { x: st.x, y: 0.12, z: st.z, sx: 2.6, sy: 0.24, sz: 0.9, rotY: front, color: "#e6ddd0", ...tag });
+      if (!big && style !== "library" && style !== "civic") add("steps", { x: st.x, y: 0.12, z: st.z, sx: 2.6, sy: 0.24, sz: 0.9, rotY: front, color: "#e6ddd0", ...tag });
     }
 
     if (style === "house") {
       add("roofGable", { x: b.x, y: height, z: b.z, sx: b.w + 0.8, sy: 2.6, sz: b.d + 0.8, rotY: 0, color: HOUSE_ROOFS[houseNo++ % HOUSE_ROOFS.length], ...tag });
-      // little garden hedge in front
-      const g = atFront(2.2);
-      add("hedge", { x: g.x, y: 0.45, z: g.z, sx: across * 0.9, sy: 0.9, sz: 0.6, rotY: front, color: "#5faf5a", ...tag });
+      // garden hedge along the front, with a gap for the path to the door
+      const len = across / 2 - 1.3;
+      for (const s of [-1, 1]) {
+        const g = atFront(1.6, s * (1.3 + len / 2));
+        add("hedge", { x: g.x, y: 0.45, z: g.z, sx: len, sy: 0.9, sz: 0.6, rotY: front, color: "#5faf5a", ...tag });
+      }
+    } else if (style === "warehouse") {
+      const alongX = b.w >= b.d;
+      add("roofGable", {
+        x: b.x, y: height, z: b.z, sx: (alongX ? b.w : b.d) + 0.6, sy: 2.4, sz: (alongX ? b.d : b.w) + 0.6,
+        rotY: alongX ? 0 : Math.PI / 2, color: ROOF_FLAT.warehouse, ...tag,
+      });
     } else {
       add("roofFlat", { x: b.x, y: height + 0.2, z: b.z, sx: b.w + 0.4, sy: 0.4, sz: b.d + 0.4, rotY: 0, color: ROOF_FLAT[style], ...tag });
-      const units = style === "office" || style === "tower" || style === "hospital" || style === "mall" ? 2 : 1;
+      const units = glassy || style === "hospital" || style === "mall" || style === "lab" ? 2 : style === "factory" ? 0 : 1;
       for (let u = 0; u < units; u++) {
         add("roofUnit", {
           x: b.x + (u - (units - 1) / 2) * 3, y: height + 0.9, z: b.z - b.d * 0.15, sx: 1.8, sy: 1.1, sz: 1.4, rotY: 0, color: "#b8bec7", ...tag,
@@ -215,6 +235,22 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
       }
     }
 
+    if (style === "factory") {
+      for (const s of [-1, 1]) {
+        add("column", {
+          x: b.x + s * b.w * 0.28, y: height + 3.5, z: b.z - b.d * 0.25, sx: 2.2, sy: 7, sz: 2.2, rotY: 0, color: s < 0 ? "#c9584a" : "#e8dccb", ...tag,
+        });
+      }
+    }
+    if (style === "police" || style === "school" || style === "shop") {
+      const sg = atFront(0.14);
+      const paint = style === "police" ? "#2f5fb3" : style === "school" ? "#fff6e0" : "#7a5bd0";
+      add("sign", { x: sg.x, y: style === "shop" ? 5.6 : height - 1.1, z: sg.z, sx: across * 0.45, sy: 0.9, sz: 0.16, rotY: front, color: paint, ...tag });
+    }
+    if (style === "shop") {
+      const aw = atFront(0.75);
+      add("awning", { x: aw.x, y: 3.1, z: aw.z, sx: across * 0.85, sy: 0.22, sz: 1.4, rotY: front, color: "#ffffff", ...tag });
+    }
     if (style === "hospital") {
       const c = atFront(0.12);
       add("cross", { x: c.x, y: height - 1.6, z: c.z, sx: 1, sy: 1, sz: 1, rotY: front, color: "#ffffff", ...tag });
@@ -237,8 +273,8 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
     }
     if (style === "library" || style === "civic") {
       const colH = style === "library" ? GROUND_FLOOR_H : 4.2;
-      for (let i = 0; i < 5; i++) {
-        const t = (i - 2) * (across * 0.18);
+      for (let i = 0; i < 6; i++) {
+        const t = (i - 2.5) * (across * 0.15); // an even count leaves the doorway open
         const p = atFront(0.7, t);
         add("column", { x: p.x, y: colH / 2, z: p.z, sx: 0.55, sy: colH, sz: 0.55, rotY: 0, color: "#fffaf0", ...tag });
       }
@@ -253,61 +289,48 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
     }
   }
 
-  // trees: street trees from the layout, a grove in the park, blossoms around the plaza
-  const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-  const anchor = (placeId: string) => {
-    const p = map.places.find((pl) => pl.id === placeId);
-    return p ? nodes.get(p.anchor) : undefined;
-  };
-  const treeSpots = layout.trees.map((t) => [t.x, t.z] as const);
-  const park = anchor("loc:park");
-  if (park) {
-    // offsets stay inside the park block (roads run 10 m from its centre)
-    for (const [dx, dz] of [[-7, 3.5], [6.5, 6], [-3, -6.5], [3.5, -6.5], [6.5, 0.5], [-6.5, -1.5], [1, 6.8]]) {
-      treeSpots.push([park.x + dx, park.z + dz]);
-    }
-  }
-  const plaza = anchor("loc:plaza");
-  if (plaza) {
-    for (const [dx, dz] of [[-6.5, -6.5], [6.5, -6.5], [-6.5, 6.5]]) treeSpots.push([plaza.x + dx, plaza.z + dz]);
-    // flower beds around the fountain
-    for (const [dx, dz] of [[-4.5, 0], [4.5, 0], [0, -4.5], [0, 4.5]]) {
-      add("flowerBed", { x: plaza.x + dx, y: 0.2, z: plaza.z + dz, sx: 2.2, sy: 0.35, sz: 1.0, rotY: dz === 0 ? Math.PI / 2 : 0, color: "#ff8fb8" });
-    }
-  }
-  const inBuilding = (x: number, z: number) =>
-    layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + 0.8 && Math.abs(z - b.z) < b.d / 2 + 0.8);
-  treeSpots
-    .filter(([x, z]) => !inBuilding(x, z))
-    .forEach(([x, z], i) => {
-      const s = 0.85 + hash(i + 99) * 0.35;
-      add("trunk", { x, y: 1.2 * s, z, sx: 0.32, sy: 2.4 * s, sz: 0.32, rotY: 0, color: "#8a5a3c" });
-      add("canopy", { x, y: 3.6 * s, z, sx: 2.8 * s, sy: 2.5 * s, sz: 2.8 * s, rotY: hash(i) * 6.28, color: CANOPY[i % CANOPY.length] });
-    });
-
+  layout.trees.forEach(({ x, z }, i) => {
+    const s = 0.85 + hash(i + 99) * 0.45;
+    add("trunk", { x, y: 1.2 * s, z, sx: 0.32, sy: 2.4 * s, sz: 0.32, rotY: 0, color: "#8a5a3c" });
+    add("canopy", { x, y: 3.6 * s, z, sx: 2.8 * s, sy: 2.5 * s, sz: 2.8 * s, rotY: hash(i) * 6.28, color: CANOPY[Math.floor(hash(i + 7) * CANOPY.length)] });
+  });
   for (const l of layout.lamps) {
     add("lamp", { x: l.x, y: 0, z: l.z, sx: 1, sy: 1, sz: 1, rotY: l.rot, color: "#3d4566" });
   }
-  layout.cars.forEach((c, i) => {
-    add("car", { x: c.x, y: 0, z: c.z, sx: 1, sy: 1, sz: 1, rotY: c.rot, color: CARS[i % CARS.length] });
-  });
 
+  const one = { sx: 1, sy: 1, sz: 1, rotY: 0 };
+  for (const f of map.features ?? []) {
+    const s = f.scale ?? 1;
+    if (f.kind === "fountain") {
+      add("fountain", { x: f.x, y: 0, z: f.z, sx: s, sy: s, sz: s, rotY: 0, color: "#e9dfcf" });
+      for (let k = 0; k < 8; k++) {
+        const a = ((k + 0.5) * Math.PI) / 4;
+        const r = 3.2 * s + 1.3;
+        add("flowerBed", { x: f.x + Math.sin(a) * r, y: 0.2, z: f.z + Math.cos(a) * r, sx: 2.8, sy: 0.4, sz: 0.9, rotY: a, color: k % 2 ? "#ff8fb8" : "#ffd35c" });
+      }
+    } else if (f.kind === "pond") {
+      add("pond", { x: f.x, y: 0.03, z: f.z, sx: s, sy: 1, sz: s, rotY: 0, color: "#7fd3ff" });
+    } else if (f.kind === "police_car" || f.kind === "ambulance") {
+      add("car", { x: f.x, y: 0, z: f.z, ...one, color: f.kind === "ambulance" ? "#ffffff" : "#3f7be0" });
+    }
+  }
+
+  const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   for (const o of map.objects) {
     const n = nodes.get(o.node);
     if (!n) continue;
-    const towardCentre = Math.atan2(-n.x, -n.z);
+    // face the middle of the block the object stands in
+    const rot = Math.atan2(Math.round(n.x / BLOCK) * BLOCK - n.x, Math.round(n.z / BLOCK) * BLOCK - n.z);
     if (o.kind === "bench") {
-      const rot = park ? Math.atan2(park.x - n.x, park.z - n.z) : towardCentre;
-      add("bench", { x: n.x, y: 0, z: n.z, sx: 1, sy: 1, sz: 1, rotY: rot, color: "#c98a5a" });
+      add("bench", { x: n.x, y: 0, z: n.z, ...one, rotY: rot, color: "#c98a5a" });
     } else if (o.kind === "notice_board" || o.kind === "whiteboard") {
+      // a step behind the spot where people stand to read it
       add("boardStand", {
-        x: n.x, y: 0, z: n.z, sx: 1, sy: 1, sz: 1, rotY: towardCentre,
+        x: n.x - Math.sin(rot) * 1.2, y: 0, z: n.z - Math.cos(rot) * 1.2, ...one, rotY: rot,
         color: o.kind === "whiteboard" ? "#ffffff" : "#d9a066",
       });
     }
   }
-  if (plaza) add("fountain", { x: plaza.x, y: 0, z: plaza.z, sx: 1.25, sy: 1.25, sz: 1.25, rotY: 0, color: "#e9dfcf" });
-  if (park) add("pond", { x: park.x - 4.5, y: 0.03, z: park.z + 6, sx: 1.2, sy: 1, sz: 1.2, rotY: 0, color: "#7fd3ff" });
 
   return out;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, CityMap } from "../../store/world";
-import { fadeTarget, showPlaceLabels, visibleTags } from "./labels";
+import { fadeTarget, labelLevel, visibleTags } from "./labels";
 
 const agent = (id: string, x: number, z: number, over: Partial<AgentView> = {}): AgentView => ({
   id, name: id, x, z, place: null, activity: "idle", path: [], startedAt: 0, etaS: 0,
@@ -32,10 +32,12 @@ describe("visibleTags", () => {
   });
 });
 
-describe("showPlaceLabels", () => {
-  it("only when zoomed out", () => {
-    expect(showPlaceLabels(40)).toBe(false);
-    expect(showPlaceLabels(60)).toBe(true);
+describe("labelLevel", () => {
+  it("names people, places, areas, then cities as you rise", () => {
+    expect(labelLevel(40)).toBe("street");
+    expect(labelLevel(210)).toBe("places");
+    expect(labelLevel(500)).toBe("zones");
+    expect(labelLevel(5000)).toBe("planet");
   });
 });
 

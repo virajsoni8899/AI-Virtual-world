@@ -37,7 +37,7 @@ describe("assembleCity", () => {
   it("gives the office tower a blue glass curtain wall with floor bands and roof units", () => {
     const body = byBuilding("block", "bld:office")[0];
     expect(body.color.toLowerCase()).toBe("#5d97dc");
-    expect(byBuilding("windowBand", "bld:office").length).toBeGreaterThanOrEqual(6 * 4);
+    expect(byBuilding("windowBand", "bld:office").length).toBeGreaterThanOrEqual(8 * 4);
     expect(byBuilding("roofUnit", "bld:office").length).toBeGreaterThanOrEqual(1);
   });
 
@@ -54,8 +54,40 @@ describe("assembleCity", () => {
     expect(kit.hedge.length).toBeGreaterThanOrEqual(houses.length);
   });
 
-  it("parks cars along the streets and plants flower beds", () => {
-    expect(kit.car.length).toBeGreaterThanOrEqual(6);
+  it("dresses the police station, school and factory", () => {
+    expect(byBuilding("sign", "bld:police").length).toBe(1);
+    expect(byBuilding("column", "bld:factory").length).toBe(2); // chimneys
+    expect(byBuilding("roofGable", "bld:warehouse").length).toBe(1);
+    expect(styleOf(layout.buildings.find((b) => b.id === "bld:school")!)).toBe("school");
+  });
+
+  it("puts every door on the side its path arrives at", () => {
+    const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+    for (const b of layout.buildings) {
+      const [door] = byBuilding("door", b.id);
+      const step = nodes.get(b.id.replace("bld:", "node:") + "_door")!;
+      expect(Math.hypot(door.x - step.x, door.z - step.z), b.id).toBeLessThan(1);
+    }
+  });
+
+  it("leaves the doorway clear of columns and hedges", () => {
+    const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+    for (const b of layout.buildings) {
+      const d = nodes.get(b.id.replace("bld:", "node:") + "_door")!;
+      for (const p of byBuilding("column", b.id)) {
+        if (p.y - p.sy / 2 > 1) continue; // chimneys stand on the roof
+        expect(Math.hypot(p.x - d.x, p.z - d.z), b.id).toBeGreaterThan(1);
+      }
+      for (const h of byBuilding("hedge", b.id)) {
+        const acrossX = Math.abs(Math.cos(h.rotY)) > 0.5;
+        const gap = acrossX ? Math.abs(h.x - d.x) - h.sx / 2 : Math.abs(h.z - d.z) - h.sx / 2;
+        expect(gap, b.id).toBeGreaterThan(0.8);
+      }
+    }
+  });
+
+  it("parks patrol cars and ambulances, and plants flower beds", () => {
+    expect(kit.car.length).toBeGreaterThanOrEqual(4);
     expect(kit.flowerBed.length).toBeGreaterThanOrEqual(4);
   });
 
