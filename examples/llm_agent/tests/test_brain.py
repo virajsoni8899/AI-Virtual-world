@@ -379,3 +379,59 @@ def test_rejects_field_names_and_placeholders_as_speech() -> None:
     for junk in ("say_to", "text", "reply_to", "...", "<words>", "say"):
         raw = json.dumps({"thought": "x", "say": junk, "do": "wait"})
         assert parse_decision(raw, obs()).action == "wait", junk
+
+
+PRICED = [{**p, "price": 8} if "eat" in p["verbs"] else p for p in TOWN] + [
+    {"id": "loc:mall", "name": "City Mall", "eta_s": 40, "verbs": ["work"]},
+    {"id": "loc:factory", "name": "Factory", "eta_s": 200, "verbs": ["work"]},
+]
+
+
+def job(place: str, pay: int, shift_s: int, open_: int = 1) -> dict[str, Any]:
+    title = f"{place} job"
+    return {
+        "id": f"job:{place}",
+        "title": title,
+        "place": place,
+        "pay": pay,
+        "shift_s": shift_s,
+        "open": open_,
+    }
+
+
+JOBS = [job("loc:mall", 11, 60), job("loc:factory", 20, 100), job("loc:park", 99, 10, open_=0)]
+
+
+def town(needs: dict[str, int] | None = None, money: int = 50, **over: Any) -> Observation:
+    fine = {"food": 90, "energy": 90, "fun": 90, "social": 90}
+    self_ = me(needs={**fine, **(needs or {})}, money=money)
+    return obs(self=self_, places=PRICED, **{"jobs": JOBS, **over})
+
+
+def test_work_is_offered_and_comes_first_when_short_of_money() -> None:
+    assert choices(town({"fun": 50})) == ["relax", "work", "move", "emote", "wait"]
+    assert choices(town({"fun": 50}, money=10)) == ["work", "relax", "move", "emote", "wait"]
+    assert "work" not in choices(town({"energy": 20}))  # too tired
+    assert "work" not in choices(town(jobs=[job("loc:mall", 11, 60, open_=0)]))
+
+
+def test_no_meal_without_money_so_a_starving_agent_works() -> None:
+    assert "eat" not in choices(town({"food": 40}, money=3))
+    assert choices(town({"food": 5}, money=3)) == ["work"]
+    assert choices(town({"food": 5}, money=8)) == ["eat"]
+
+
+def test_goes_to_the_job_that_pays_best_for_the_time() -> None:
+    raw = {"thought": "", "say": "", "do": "work"}
+    d = parse_decision(json.dumps(raw), town())
+    assert (d.action, d.params, d.then) == ("move", {"to": "loc:mall"}, "work")
+    d = parse_decision(json.dumps({**raw, "go_to": "loc:factory"}), town())  # its own preference
+    assert d.params == {"to": "loc:factory"}
+    d = parse_decision(json.dumps({**raw, "go_to": "loc:park"}), town())  # no opening there
+    assert d.params == {"to": "loc:mall"}
+
+
+def test_prompt_shows_purse_and_open_jobs() -> None:
+    user = json.loads(build_messages(PERSONA, town(money=5), [])[-1]["content"])
+    assert user["you"]["coins"] == 5 and "short of money" in user["you"]["feeling"]
+    assert [j["at"] for j in user["jobs"]] == ["loc:mall", "loc:factory"]

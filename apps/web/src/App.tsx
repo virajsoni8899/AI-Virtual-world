@@ -14,6 +14,7 @@ const STATUS: Record<string, string> = {
   playing: "Playing",
   reading: "Reading",
   relaxing: "Relaxing",
+  working: "Working",
 };
 const ROLE_NAME: Record<string, string> = { police: "Police officer" };
 const NEED_NAMES = [
@@ -73,6 +74,12 @@ function AgentCard() {
         </dd>
         <dt>Location</dt>
         <dd>{place ?? (agent.activity === "walking" ? "On the move" : "Out and about")}</dd>
+        {agent.money !== undefined && (
+          <>
+            <dt>Money</dt>
+            <dd>🪙 {agent.money}</dd>
+          </>
+        )}
         {agent.home && !atHome && (
           <>
             <dt>Home</dt>
@@ -93,6 +100,32 @@ function AgentCard() {
       )}
       <p className="hint">Camera is following this agent. Click empty space to stop.</p>
     </aside>
+  );
+}
+
+function JobBoard() {
+  const map = useWorld((s) => s.map);
+  const open = useWorld((s) => s.openJobs);
+  if (!map?.jobs?.length) return null;
+  const openings = map.jobs.reduce((n, j) => n + (open[j.id] ?? j.slots), 0);
+  return (
+    <details className="jobs">
+      <summary>
+        Job board <span className="muted">{openings} open</span>
+      </summary>
+      <ul>
+        {map.jobs.map((j) => (
+          <li key={j.id} className={open[j.id] === 0 ? "taken" : ""}>
+            <span>
+              {j.title}
+              <small>{placeName(map, j.place)}</small>
+            </span>
+            <span className="pay">🪙 {j.pay}</span>
+            <span className="openings">{open[j.id] === 0 ? "filled" : `${open[j.id] ?? j.slots} open`}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -171,6 +204,7 @@ export function App() {
             {feed.length === 0 && <li className="muted">Waiting for agents…</li>}
           </ul>
         </aside>
+        <JobBoard />
         {view === "3d" && <AgentCard />}
         {view === "3d" && <div className="controls-hint">Drag to move · Scroll to zoom · Q/E rotate · Click an agent to follow · F stats</div>}
       </main>

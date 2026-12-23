@@ -16,6 +16,17 @@ class Place:
     anchor: str
     indoor: bool
     verbs: tuple[str, ...] = ()  # what you can do there
+    price: int = 0  # what a meal costs there
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    id: str
+    title: str
+    place: str
+    pay: int  # for a full shift
+    shift_s: int
+    slots: int  # how many people can work at once
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +36,7 @@ class Role:
     title: str
     duty: str
     beat: tuple[str, ...]
+    pay: int = 0  # for each stop on the round
 
 
 @dataclass(frozen=True, slots=True)

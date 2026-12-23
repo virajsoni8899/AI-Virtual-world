@@ -188,7 +188,7 @@ def test_viewer_snapshot_has_needs_role_and_activity(city: City) -> None:
 
 
 def test_protocol_and_world_agree_on_verbs() -> None:
-    assert set(awp.VERBS) == set(VERBS)
+    assert set(awp.VERBS) == {*VERBS, "work"}
 
 
 def test_bad_verbs_homes_and_roles_are_refused() -> None:

@@ -145,7 +145,13 @@ class Hub:
         return result
 
     def _send_needs(self) -> None:
-        msg = {"v": "0.1", "type": "needs", "agents": self.world.public_needs()}
+        msg = {
+            "v": "0.1",
+            "type": "needs",
+            "agents": self.world.public_needs(),
+            "money": self.world.public_money(),
+            "jobs": self.world.open_jobs(),
+        }
         text = json.dumps(msg)
         for spec in list(self._spectators):
             spec.send(text)

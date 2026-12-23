@@ -43,6 +43,24 @@ describe("residents' daily life in the viewer", () => {
     expect(Object.keys(useWorld.getState().agents)).toEqual(["agt_1"]);
   });
 
+  it("keeps the purse and the job board up to date", () => {
+    useWorld.getState().applySnapshot({ type: "snapshot", seq: 1, agents: [{ ...agent, money: 20 }], jobs: { "job:cafe": 1 } });
+    expect(sam().money).toBe(20);
+    expect(useWorld.getState().openJobs).toEqual({ "job:cafe": 1 });
+    useWorld.getState().applyEvent(event(2, "activity_started", { verb: "work", place: "loc:cafe", eta_s: 60, job: "job:cafe" }));
+    expect(sam().activity).toBe("working");
+    expect(newest()).toBe("Sam is working at Café");
+    useWorld.getState().applyEvent(event(3, "money", { amount: 10, reason: "work", place: "loc:cafe" }));
+    expect(sam().money).toBe(30);
+    expect(newest()).toBe("Sam earned 10 coins at Café");
+    useWorld.getState().applyEvent(event(4, "money", { amount: -8, reason: "meal", place: "loc:cafe" }));
+    expect(sam().money).toBe(22);
+    expect(newest()).toBe("Sam earned 10 coins at Café"); // the meal itself is already in the feed
+    useWorld.getState().applyNeeds({}, { agt_1: 5 }, { "job:cafe": 0 });
+    expect(sam().money).toBe(5);
+    expect(useWorld.getState().openJobs).toEqual({ "job:cafe": 0 });
+  });
+
   it("reports patrol stops, and going home by name", () => {
     useWorld.getState().applyEvent(event(2, "patrolled", { place: "loc:cafe", next: "home:1" }));
     expect(newest()).toBe("Sam checked on Café");

@@ -69,6 +69,7 @@ class SelfView(_Model):
     state: str
     needs: dict[str, int] = Field(default_factory=dict)  # 0 (desperate) to 100 (full)
     home: str | None = None
+    money: int = 0
     role: str | None = None
     duty: Duty | None = None
 
@@ -78,6 +79,7 @@ class PlaceView(_Model):
     name: str
     description: Text
     verbs: list[str] = Field(default_factory=list)  # what you can do here (interact)
+    price: int = 0  # what a meal costs
 
 
 class NearbyAgent(_Model):
@@ -114,6 +116,18 @@ class PlaceEta(_Model):
     name: str
     eta_s: int
     verbs: list[str] = Field(default_factory=list)  # what you can do there
+    price: int = 0  # what a meal costs
+
+
+class JobView(_Model):
+    """Paid work: go to ``place`` and ``interact`` with verb ``work``."""
+
+    id: str
+    title: str
+    place: str
+    pay: int  # for a full shift
+    shift_s: int
+    open: int  # how many more people it can take right now
 
 
 class Capabilities(_Model):
@@ -169,6 +183,7 @@ class Observation(_Message):
     nearby_agents: list[NearbyAgent]
     nearby_objects: list[NearbyObject]
     places: list[PlaceEta]
+    jobs: list[JobView] = Field(default_factory=list)
     recent_speech: list[HeardSpeech]
     capabilities: Capabilities
 

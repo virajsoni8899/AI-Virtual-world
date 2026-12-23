@@ -15,8 +15,20 @@ from awp.actions import EMOTE_KINDS, SAY_MAX_CHARS
 
 from .city import City
 from .graph import WalkGraph
-from .needs import NEARLY_FULL, TALK_GAIN, VERBS, decay, fill, starting_needs
+from .needs import (
+    NEARLY_FULL,
+    STARTING_MONEY,
+    TALK_GAIN,
+    VERBS,
+    WORK,
+    WORK_TIRES_PER_MIN,
+    decay,
+    fill,
+    starting_needs,
+    state_of,
+)
 from .speech import HeardBuffer, contains_url
+from .types import Job
 
 AckStatus = Literal["accepted", "rejected", "duplicate"]
 Activity = str  # idle, walking, sitting, or the state of one of needs.VERBS
@@ -120,6 +132,9 @@ class _Agent:
     role: str | None = None
     beat_i: int = 0  # the next stop on the round that comes with the role
     doing: str | None = None  # verb of the activity in progress
+    money: int = STARTING_MONEY
+    job: str | None = None  # the job being worked right now
+    worked_s: int = 0
     present: bool = True  # False while its owner's program is disconnected
 
 
@@ -154,6 +169,7 @@ class World:
         self._looks: list[str] = []
         self._seats: dict[str, str] = {}  # seat object id -> agent id
         self._homes = frozenset(city.homes)
+        self._job_at: dict[str, Job] = {j.place: j for j in city.jobs.values()}
         self._place_by_node: dict[str, str] = {}
         for p in sorted(city.places.values(), key=lambda p: p.id):
             self._place_by_node.setdefault(p.anchor, p.id)
@@ -281,6 +297,7 @@ class World:
                 "name": p.name,
                 "description": {"source": "world", "text": p.description},
                 "verbs": self._verbs_for(a, p.id),
+                "price": p.price,
             }
         nearby_agents = []
         for o in sorted(self._agents.values(), key=lambda o: o.id):
@@ -325,7 +342,8 @@ class World:
                     "id": p.id,
                     "name": name,
                     "eta_s": self._eta_int(length),
-                    "verbs": list(p.verbs),
+                    "verbs": self._verbs_for(a, p.id),
+                    "price": p.price,
                 }
             )
         me: dict[str, Any] = {
@@ -336,6 +354,7 @@ class World:
             "state": self._state(a),
             "needs": self._needs_view(a),
             "home": a.home,
+            "money": a.money,
         }
         if a.role:
             role = self.city.roles[a.role]
@@ -348,6 +367,7 @@ class World:
             "nearby_agents": nearby_agents,
             "nearby_objects": nearby_objects,
             "places": places,
+            "jobs": self._jobs_view() if a.role is None else [],
             "recent_speech": [
                 {**entry, "age_s": round((self.tick - heard_at) * self.tick_s, 1)}
                 for heard_at, entry in a.heard.recent(self.tick, self._ticks(SPEECH_MEMORY_S))
@@ -367,6 +387,7 @@ class World:
                 "activity": self._state(a),
                 "needs": self._needs_view(a),
                 "home": a.home,
+                "money": a.money,
             }
             if a.role:
                 entry["role"] = a.role
@@ -378,7 +399,30 @@ class World:
                 entry["eta_s"] = round(a.move.total_ticks * self.tick_s, 2)
                 entry["elapsed_s"] = round(elapsed, 2)
             agents.append(entry)
-        return {"seq": self.last_seq, "agents": agents}
+        return {"seq": self.last_seq, "agents": agents, "jobs": self.open_jobs()}
+
+    def public_money(self) -> dict[str, int]:
+        """For the viewer only, like needs."""
+        return {a.id: a.money for a in self._agents.values()}
+
+    def open_jobs(self) -> dict[str, int]:
+        """How many more people each job can take right now."""
+        busy = [a.job for a in self._agents.values() if a.job]
+        return {j.id: j.slots - busy.count(j.id) for j in self.city.jobs.values()}
+
+    def _jobs_view(self) -> list[dict[str, Any]]:
+        openings = self.open_jobs()
+        return [
+            {
+                "id": j.id,
+                "title": j.title,
+                "place": j.place,
+                "pay": j.pay,
+                "shift_s": j.shift_s,
+                "open": openings[j.id],
+            }
+            for j in self.city.jobs.values()
+        ]
 
     def public_needs(self) -> dict[str, dict[str, int]]:
         """For the viewer only; agents never see each other's needs."""
@@ -398,11 +442,14 @@ class World:
     def _verbs_for(self, a: _Agent, place_id: str) -> list[str]:
         if place_id in self._homes and place_id != a.home:
             return []  # visiting is fine, sleeping in someone else's bed is not
-        return list(self.city.places[place_id].verbs)
+        verbs = list(self.city.places[place_id].verbs)
+        if place_id in self._job_at and a.role is None:  # a role is a job already
+            verbs.append(WORK)
+        return verbs
 
     def _state(self, a: _Agent) -> Activity:
         if a.doing:
-            return VERBS[a.doing].state
+            return state_of(a.doing)
         if a.seat:
             return "sitting"
         return "walking" if a.move else "idle"
@@ -555,38 +602,71 @@ class World:
 
     def _interact(self, a: _Agent, params: dict[str, Any]) -> list[WorldEvent]:
         verb = params.get("verb")
-        if not isinstance(verb, str) or verb not in VERBS:
-            raise _Reject("INVALID_PARAMS", f"verb must be one of {', '.join(VERBS)}")
+        if not isinstance(verb, str) or (verb not in VERBS and verb != WORK):
+            raise _Reject("INVALID_PARAMS", f"verb must be one of {', '.join([*VERBS, WORK])}")
         if a.place is None or verb not in self._verbs_for(a, a.place):
             raise _Reject("OUT_OF_RANGE", f"you cannot {verb} here")
         if a.doing == verb:
-            raise _Reject("BUSY", f"you are already {VERBS[verb].state}")
+            raise _Reject("BUSY", f"you are already {state_of(verb)}")
+        if verb == WORK:
+            return self._start_work(a, self._job_at[a.place])
         have = a.needs[VERBS[verb].need]
         if have >= NEARLY_FULL:
             raise _Reject("INVALID_PARAMS", f"your {VERBS[verb].need} is already full")
+        price = self.city.places[a.place].price if verb == "eat" else 0
+        if a.money < price:
+            raise _Reject("NOT_ENOUGH_MONEY", f"a meal here costs {price}, you have {a.money}")
         ended = self._end_activity(a, "left")
         a.doing = verb
         eta = math.ceil((100 - have) / VERBS[verb].per_s - EPS)
         data = {"verb": verb, "place": a.place, "eta_s": eta}
+        started = self._event("activity_started", a.id, a.place, data)
+        return [*ended, started, *self._pay(a, -price, "meal")]
+
+    def _start_work(self, a: _Agent, job: Job) -> list[WorldEvent]:
+        if self.open_jobs()[job.id] <= 0:
+            raise _Reject("BUSY", f"nobody else is needed as {job.title} right now")
+        ended = self._end_activity(a, "left")
+        a.doing, a.job, a.worked_s = WORK, job.id, 0
+        data = {"verb": WORK, "place": a.place, "eta_s": job.shift_s, "job": job.id}
         return [*ended, self._event("activity_started", a.id, a.place, data)]
+
+    def _pay(self, a: _Agent, amount: int, reason: str) -> list[WorldEvent]:
+        """Every coin that changes hands goes through here, so the event log is the full account."""
+        if amount == 0:
+            return []
+        a.money += amount
+        data = {"amount": amount, "reason": reason, "place": a.place}
+        ev = self._event("money", a.id, a.place, data)
+        ev.personal[a.id] = {"balance": a.money}  # only the owner learns the balance
+        return [ev]
 
     def _end_activity(self, a: _Agent, reason: str) -> list[WorldEvent]:
         if a.doing is None:
             return []
         verb, a.doing = a.doing, None
         data = {"verb": verb, "place": a.place, "reason": reason}
-        return [self._event("activity_ended", a.id, a.place, data)]
+        ended = self._event("activity_ended", a.id, a.place, data)
+        if a.job is None:
+            return [ended]
+        job, a.job = self.city.jobs[a.job], None  # paid for the part of the shift that was worked
+        return [ended, *self._pay(a, job.pay * min(a.worked_s, job.shift_s) // job.shift_s, WORK)]
 
     def _live_one_second(self) -> list[WorldEvent]:
         """Needs fall with time; the activity in progress fills one of them."""
         events: list[WorldEvent] = []
         for a in sorted(self._agents.values(), key=lambda a: a.id):
-            verb = VERBS[a.doing] if a.doing else None
+            verb = VERBS.get(a.doing) if a.doing else None
             if a.present:
                 decay(a.needs, 1.0, spare=verb.need if verb else None)
             if verb:
                 fill(a.needs, verb.need, verb.per_s)
                 if a.needs[verb.need] >= 100:
+                    events.extend(self._end_activity(a, "done"))
+            elif a.job:
+                a.worked_s += 1
+                fill(a.needs, "energy", -WORK_TIRES_PER_MIN / 60)
+                if a.worked_s >= self.city.jobs[a.job].shift_s:
                     events.extend(self._end_activity(a, "done"))
         return events
 
@@ -594,12 +674,13 @@ class World:
         """Someone with a round to walk has arrived: tick off the stop and give the next."""
         if a.role is None:
             return []
-        beat = self.city.roles[a.role].beat
+        role = self.city.roles[a.role]
+        beat = role.beat
         if a.place != beat[a.beat_i]:
             return []
         a.beat_i = (a.beat_i + 1) % len(beat)
         data = {"place": a.place, "next": beat[a.beat_i]}
-        return [self._event("patrolled", a.id, a.place, data)]
+        return [self._event("patrolled", a.id, a.place, data), *self._pay(a, role.pay, "round")]
 
     def _awake(self, a: _Agent) -> None:
         if a.doing == "sleep":

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .needs import HOME_VERBS, VERBS
-from .types import Building, Node, Place, Role, WorldObject
+from .types import Building, Job, Node, Place, Role, WorldObject
 
 DEFAULT_SIZE_M = 120.0
 
@@ -25,6 +25,7 @@ class City:
     raw: dict[str, Any] = field(repr=False)
     homes: tuple[str, ...] = ()  # ids of the places that are somebody's home
     roles: dict[str, Role] = field(default_factory=dict)
+    jobs: dict[str, Job] = field(default_factory=dict)
 
 
 def _check_prefix(kind: str, ident: str, prefix: str) -> None:
@@ -54,6 +55,12 @@ def _check_roads(roads: dict[str, Any], walk_nodes: dict[str, Node], half: float
         for ref in (a, b):
             if ref not in walk_nodes:
                 raise CityError(f"crossing references missing node {ref!r}")
+
+
+def _whole(owner: str, what: str, value: Any, least: int) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < least:
+        raise CityError(f"{owner}: {what} must be a whole number of at least {least}")
+    return value
 
 
 def _unique(kind: str, seen: set[str], ident: str) -> None:
@@ -102,6 +109,7 @@ def parse_city(raw: dict[str, Any]) -> City:
                 need_node(p["anchor"], p["id"]),
                 bool(p.get("indoor", False)),
                 verbs,
+                _whole(p["id"], "price", p.get("price", 0), least=0),
             )
 
         homes: list[str] = []
@@ -119,7 +127,19 @@ def parse_city(raw: dict[str, Any]) -> City:
             beat = tuple(r["beat"])
             if not beat or any(stop not in places for stop in beat):
                 raise CityError(f"role {role_id!r} needs a beat of existing places")
-            roles[role_id] = Role(r["title"], r["duty"], beat)
+            pay = _whole(f"role {role_id}", "pay", r.get("pay", 0), least=0)
+            roles[role_id] = Role(r["title"], r["duty"], beat, pay)
+
+        jobs: dict[str, Job] = {}
+        for j in raw.get("jobs", []):
+            _check_prefix("job", j["id"], "job:")
+            _unique("job", set(jobs), j["id"])
+            if j["place"] not in places:
+                raise CityError(f"{j['id']} references missing place {j['place']!r}")
+            if any(o.place == j["place"] for o in jobs.values()):
+                raise CityError(f"{j['place']} already has a job")
+            numbers = [_whole(j["id"], k, j[k], least=1) for k in ("pay", "shift_s", "slots")]
+            jobs[j["id"]] = Job(j["id"], j["title"], j["place"], *numbers)
 
         buildings: list[Building] = []
         seen_b: set[str] = set()
@@ -155,7 +175,7 @@ def parse_city(raw: dict[str, Any]) -> City:
             raise
         raise CityError(f"malformed city.json: {e!r}") from e
 
-    return City(nodes, edges, places, buildings, objects, raw, tuple(homes), roles)
+    return City(nodes, edges, places, buildings, objects, raw, tuple(homes), roles, jobs)
 
 
 def load_city(path: Path) -> City:

@@ -12,6 +12,9 @@ NEEDS: Final = ("food", "energy", "fun", "social")
 FULL: Final = 100.0
 NEARLY_FULL: Final = 95.0  # above this there is nothing to gain from starting an activity
 DECAY_PER_MIN: Final = {"food": 4.0, "energy": 3.0, "fun": 4.0, "social": 5.0}
+STARTING_MONEY: Final = 20
+WORK: Final = "work"  # the one activity that fills your purse instead of a need
+WORK_TIRES_PER_MIN: Final = 6.0  # energy, on top of the normal decay
 TALK_GAIN: Final = 6.0  # social, for the speaker and everyone who hears a line
 
 
@@ -44,5 +47,9 @@ def decay(needs: dict[str, float], seconds: float, spare: str | None = None) -> 
             needs[n] = max(0.0, needs[n] - DECAY_PER_MIN[n] * seconds / 60)
 
 
+def state_of(verb: str) -> str:
+    return "working" if verb == WORK else VERBS[verb].state
+
+
 def fill(needs: dict[str, float], need: str, amount: float) -> None:
-    needs[need] = min(FULL, needs[need] + amount)
+    needs[need] = max(0.0, min(FULL, needs[need] + amount))

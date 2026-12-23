@@ -108,6 +108,45 @@
       "title": "HeardSpeech",
       "type": "object"
     },
+    "JobView": {
+      "description": "Paid work: go to ``place`` and ``interact`` with verb ``work``.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "open": {
+          "title": "Open",
+          "type": "integer"
+        },
+        "pay": {
+          "title": "Pay",
+          "type": "integer"
+        },
+        "place": {
+          "title": "Place",
+          "type": "string"
+        },
+        "shift_s": {
+          "title": "Shift S",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "place",
+        "pay",
+        "shift_s",
+        "open"
+      ],
+      "title": "JobView",
+      "type": "object"
+    },
     "NearbyAgent": {
       "properties": {
         "badges": {
@@ -228,6 +267,11 @@
           "title": "Name",
           "type": "string"
         },
+        "price": {
+          "default": 0,
+          "title": "Price",
+          "type": "integer"
+        },
         "verbs": {
           "items": {
             "type": "string"
@@ -256,6 +300,11 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "price": {
+          "default": 0,
+          "title": "Price",
+          "type": "integer"
         },
         "verbs": {
           "items": {
@@ -331,6 +380,11 @@
           ],
           "title": "Location"
         },
+        "money": {
+          "default": 0,
+          "title": "Money",
+          "type": "integer"
+        },
         "name": {
           "title": "Name",
           "type": "string"
@@ -399,6 +453,13 @@
   "properties": {
     "capabilities": {
       "$ref": "#/$defs/Capabilities"
+    },
+    "jobs": {
+      "items": {
+        "$ref": "#/$defs/JobView"
+      },
+      "title": "Jobs",
+      "type": "array"
     },
     "location": {
       "anyOf": [

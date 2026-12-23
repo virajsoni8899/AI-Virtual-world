@@ -13,7 +13,8 @@
         "UNREACHABLE",
         "BUSY",
         "MODERATION_BLOCKED",
-        "SEAT_TAKEN"
+        "SEAT_TAKEN",
+        "NOT_ENOUGH_MONEY"
       ],
       "title": "ErrorCode",
       "type": "string"

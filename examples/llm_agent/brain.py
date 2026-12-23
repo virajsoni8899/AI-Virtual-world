@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from awp import EMOTE_KINDS, SAY_MAX_CHARS, VERBS, Observation
+from awp import EMOTE_KINDS, SAY_MAX_CHARS, VERBS, JobView, Observation
 
 THINK_EVERY_S = 15.0
 HEARING_RADIUS_M = 15.0  # the world: outdoors, speech carries 15 m
@@ -55,10 +55,27 @@ DECISION_SCHEMA: dict[str, Any] = {
 }
 
 
+def _meal_price(obs: Observation) -> int:
+    return min((p.price for p in obs.places if "eat" in p.verbs), default=0)
+
+
+def _short_of_money(obs: Observation) -> bool:
+    return obs.self_.money < 2 * _meal_price(obs)
+
+
+def _open_jobs(obs: Observation) -> list[JobView]:
+    """Jobs with an opening that we can walk to, the best pay for our time first."""
+    walk = {p.id: p.eta_s for p in obs.places}
+    jobs = [j for j in obs.jobs if j.open > 0 and j.place in walk]
+    return sorted(jobs, key=lambda j: (-j.pay / (j.shift_s + walk[j.place]), j.id))
+
+
 def options(obs: Observation) -> list[str]:
-    """The needs-and-duty choices that make sense right now, most pressing first."""
+    """The needs, work and duty choices that make sense right now, most pressing first."""
     offered = {v for p in obs.places for v in p.verbs}
     offered |= set(obs.location.verbs) if obs.location else set()
+    if obs.self_.money < _meal_price(obs):
+        offered.discard("eat")
     needs = obs.self_.needs
     verbs = [
         v for v in VERBS if v in offered and needs.get(NEED_OF.get(v, ""), 100) < WORTH_IT_BELOW
@@ -69,6 +86,8 @@ def options(obs: Observation) -> list[str]:
         if any(v in ("eat", "sleep") and needs[NEED_OF[v]] < BREAK_BELOW for v in verbs):
             return verbs  # too hungry or tired to work: take a break first
         return ["patrol", *verbs]
+    if _open_jobs(obs) and needs.get("energy", 100) >= BREAK_BELOW:
+        return ["work", *verbs] if _short_of_money(obs) else [*verbs, "work"]
     return verbs
 
 
@@ -80,6 +99,9 @@ def decision_schema(obs: Observation) -> dict[str, Any]:
     cannot_wait = [
         v for v in choices if v in ("eat", "sleep") and obs.self_.needs[NEED_OF[v]] < CRITICAL_BELOW
     ]
+    starving = obs.self_.needs.get("food", 100) < CRITICAL_BELOW
+    if not cannot_wait and starving and "eat" not in choices and "work" in choices:
+        cannot_wait = ["work"]  # no money for food: earn it
     schema["properties"]["do"]["enum"] = cannot_wait or [*choices, "move", "emote", "wait"]
     return schema
 
@@ -104,8 +126,10 @@ Each turn you get what you can currently see and hear. You can:
 - Speak: put your words in "say". Everyone within 15 m hears you (indoors: everyone in the room). \
 Put the id of the person you talk to in "say_to" and the seq of the line you answer in "reply_to".
 - Act: choose "do". "eat", "sleep", "play", "read" and "relax" take you to the nearest place for \
-it and do it. "patrol" walks to the next stop of your round. "move" walks to "go_to" (a place, \
-object or agent id). "emote": wave, nod, laugh, cheer, shrug, sit (next to a bench), stand. "wait".
+it and do it. "work" takes you to a job from "jobs" (put its place in "go_to" to pick one) and \
+earns coins; meals cost coins. "patrol" walks to the next stop of your round. \
+"move" walks to "go_to" (a place, object or agent id). \
+"emote": wave, nod, laugh, cheer, shrug, sit (next to a bench), stand. "wait".
 
 You have a life: "feeling" says how you are. When you are hungry, tired or bored, do something \
 about it, and feel free to tell people or invite them along. When you are lonely, talk to people. \
@@ -138,7 +162,9 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
             "name": obs.self_.name,
             "where": obs.location.name if obs.location else "walking around",
             "state": obs.self_.state,
-            "feeling": feeling(obs.self_.needs),
+            "feeling": feeling(obs.self_.needs)
+            + (", short of money" if _short_of_money(obs) else ""),
+            "coins": obs.self_.money,
             **({"your_duty": obs.self_.duty.text} if obs.self_.duty else {}),
         },
         "can_hear_you": [a.id for a in obs.nearby_agents if a.distance_m <= HEARING_RADIUS_M],
@@ -166,6 +192,10 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
                 **({"good_for": p.verbs} if p.verbs else {}),
             }
             for p in obs.places
+        ],
+        "jobs": [
+            {"at": j.place, "job": j.title, "pays": j.pay, "takes_s": j.shift_s}
+            for j in _open_jobs(obs)
         ],
         "heard_recently": [
             {
@@ -220,12 +250,18 @@ def _junk(text: str) -> bool:
     )
 
 
-def _pursue(choice: str, obs: Observation, reason: str) -> Decision | None:
+def _pursue(choice: str, obs: Observation, reason: str, go_to: object = None) -> Decision | None:
     """Carry out a needs-or-duty choice: here if this place offers it, else walk to the nearest."""
     if choice not in options(obs):
         return None
     if choice == "patrol" and obs.self_.duty:
         return Decision("move", {"to": obs.self_.duty.next}, reason)
+    if choice == "work":
+        jobs = _open_jobs(obs)
+        wanted = next((j for j in jobs if j.place == go_to), jobs[0])
+        if wanted.place == obs.self_.location:
+            return Decision("interact", {"verb": "work"}, reason)
+        return Decision("move", {"to": wanted.place}, reason, then="work")
     if obs.location and choice in obs.location.verbs:
         return Decision("interact", {"verb": choice}, reason)
     there = [p for p in obs.places if choice in p.verbs]
@@ -248,7 +284,7 @@ def parse_decision(raw: str, obs: Observation, memory: list[str] | None = None) 
         return WAIT
     if "say" in data or "do" in data:  # speech-first format -> the classic one below
         reason = str(data.get("thought") or "")[:200]
-        pursuit = _pursue(str(data.get("do")), obs, reason)
+        pursuit = _pursue(str(data.get("do")), obs, reason, data.get("go_to"))
         if pursuit:
             spoken = _parse_action({**data, "do": "wait"}, obs, memory)
             # with nobody in earshot speech turns into a walk; the pursuit is the better walk

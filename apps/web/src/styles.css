@@ -82,6 +82,17 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 .card dl { display: grid; grid-template-columns: 1fr 2fr; gap: 6px 10px; margin: 0; font-size: 13px; }
 .card dt { margin: 0; align-self: center; }
 .card dd { margin: 0; display: flex; align-items: center; gap: 6px; }
+.jobs {
+  position: absolute; left: 16px; top: 16px; width: 290px; max-height: 45%; overflow: auto; font-size: 13px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px; backdrop-filter: blur(12px);
+}
+.jobs summary { padding: 9px 14px; cursor: pointer; font-weight: 600; }
+.jobs .muted, .jobs small, .jobs .openings { color: var(--muted); font-weight: 400; }
+.jobs ul { list-style: none; margin: 0; padding: 0 14px 10px; }
+.jobs li { display: grid; grid-template-columns: 1fr auto 48px; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); }
+.jobs li.taken { opacity: 0.55; }
+.jobs small { display: block; font-size: 11px; }
+.jobs .openings { text-align: right; font-size: 11px; }
 .needs { margin-top: 14px; display: grid; gap: 6px; font-size: 12px; }
 .need { display: grid; grid-template-columns: 62px 1fr 26px; align-items: center; gap: 8px; }
 .need .bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }

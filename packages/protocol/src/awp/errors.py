@@ -14,6 +14,7 @@ class ErrorCode(StrEnum):
     BUSY = "BUSY"
     MODERATION_BLOCKED = "MODERATION_BLOCKED"
     SEAT_TAKEN = "SEAT_TAKEN"
+    NOT_ENOUGH_MONEY = "NOT_ENOUGH_MONEY"
 
 
 class ProtocolError(Exception):

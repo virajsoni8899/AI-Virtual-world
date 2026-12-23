@@ -13,7 +13,8 @@ export type ErrorCode =
   | "UNREACHABLE"
   | "BUSY"
   | "MODERATION_BLOCKED"
-  | "SEAT_TAKEN";
+  | "SEAT_TAKEN"
+  | "NOT_ENOUGH_MONEY";
 
 export interface Ack {
   action_id: string;
@@ -76,6 +77,7 @@ export interface ClientInfo {
 // observation.json
 export interface Observation {
   capabilities: Capabilities;
+  jobs?: JobView[];
   location?: PlaceView | null;
   nearby_agents: NearbyAgent[];
   nearby_objects: NearbyObject[];
@@ -89,10 +91,22 @@ export interface Observation {
 export interface Capabilities {
   actions: string[];
 }
+/**
+ * Paid work: go to ``place`` and ``interact`` with verb ``work``.
+ */
+export interface JobView {
+  id: string;
+  open: number;
+  pay: number;
+  place: string;
+  shift_s: number;
+  title: string;
+}
 export interface PlaceView {
   description: Text;
   id: string;
   name: string;
+  price?: number;
   verbs?: string[];
 }
 export interface Text {
@@ -120,6 +134,7 @@ export interface PlaceEta {
   eta_s: number;
   id: string;
   name: string;
+  price?: number;
   verbs?: string[];
 }
 export interface HeardSpeech {
@@ -140,6 +155,7 @@ export interface SelfView {
   home?: string | null;
   id: string;
   location: string | null;
+  money?: number;
   name: string;
   needs?: {
     [k: string]: number;

@@ -32,7 +32,8 @@ export function connectSpectator(url: string = spectateUrl()): () => void {
       } else if (msg.type === "event") {
         store.applyEvent(msg as WireEvent);
       } else if (msg.type === "needs") {
-        store.applyNeeds((msg as unknown as { agents: Record<string, Needs> }).agents);
+        const m = msg as unknown as { agents: Record<string, Needs>; money?: Record<string, number>; jobs?: Record<string, number> };
+        store.applyNeeds(m.agents, m.money, m.jobs);
       }
     };
     ws.onclose = () => {

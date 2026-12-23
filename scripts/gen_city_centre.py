@@ -539,6 +539,30 @@ VERBS = {
 for p in places:
     if p["id"].removeprefix("loc:") in VERBS:
         p["verbs"] = VERBS[p["id"].removeprefix("loc:")]
+        if "eat" in p["verbs"]:
+            p["price"] = 8
+
+jobs = [
+    {
+        "id": f"job:{pid}",
+        "title": title,
+        "place": f"loc:{pid}",
+        "pay": pay,
+        "shift_s": shift,
+        "slots": slots,
+    }
+    for pid, title, pay, shift, slots in (
+        ("cafe", "Barista", 10, 60, 1),
+        ("market", "Stall keeper", 11, 60, 2),
+        ("mall", "Shop assistant", 11, 60, 2),
+        ("library", "Library assistant", 10, 60, 1),
+        ("school", "Teaching assistant", 13, 75, 1),
+        ("hospital", "Hospital helper", 14, 75, 2),
+        ("office", "Office clerk", 14, 80, 3),
+        ("factory", "Factory worker", 20, 100, 3),
+        ("warehouse", "Porter", 18, 90, 2),
+    )
+]
 roles = {
     "police": {
         "title": "Police officer",
@@ -553,6 +577,7 @@ roles = {
             "loc:market",
             "loc:police",
         ],
+        "pay": 4,
     }
 }
 
@@ -572,6 +597,7 @@ city = {
     "places": places,
     "homes": homes,
     "roles": roles,
+    "jobs": jobs,
     "buildings": buildings,
     "objects": objects,
     "features": features,

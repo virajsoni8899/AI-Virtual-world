@@ -19,18 +19,20 @@ export interface AgentView {
   needs?: Needs;
   home?: string | null;
   role?: string;
+  money?: number;
 }
 
 /** 0 (desperate) to 100 (full). */
 export type Needs = Record<string, number>;
 
-export type Activity = "idle" | "walking" | "sitting" | "eating" | "sleeping" | "playing" | "reading" | "relaxing";
+export type Activity = "idle" | "walking" | "sitting" | "eating" | "sleeping" | "playing" | "reading" | "relaxing" | "working";
 const ACTIVITY_OF: Record<string, Activity> = {
   eat: "eating",
   sleep: "sleeping",
   play: "playing",
   read: "reading",
   relax: "relaxing",
+  work: "working",
 };
 const RESTING: ReadonlySet<string> = new Set(["sitting", ...Object.values(ACTIVITY_OF)]);
 
@@ -64,6 +66,7 @@ export interface CityMap {
   places: { id: string; name: string; description: string; anchor: string; indoor: boolean }[];
   /** Homes of residents: not public places, so they get no label on the map. */
   homes?: { id: string; name: string; anchor: string }[];
+  jobs?: { id: string; title: string; place: string; pay: number; shift_s: number; slots: number }[];
   buildings: { id: string; place: string | null; x: number; z: number; w: number; d: number; h: number; style?: string; front?: string }[];
   objects: { id: string; kind: string; name: string; node: string; verbs: string[] }[];
   /** Streets for cars; people walk on `nodes`/`edges`. */
@@ -113,7 +116,10 @@ export interface WireSnapshot {
     needs?: Needs;
     home?: string | null;
     role?: string;
+    money?: number;
   }[];
+  /** Openings left per job. */
+  jobs?: Record<string, number>;
 }
 
 interface WorldState {
@@ -122,6 +128,7 @@ interface WorldState {
   seq: number;
   agents: Record<string, AgentView>;
   feed: FeedItem[];
+  openJobs: Record<string, number>;
   selected: string | null;
   yawIndex: number; // 2.5D view: 0..3 (45°, 135°, 225°, 315°)
   quality: Tier | "auto";
@@ -133,7 +140,7 @@ interface WorldState {
   setConnected: (connected: boolean) => void;
   applySnapshot: (s: WireSnapshot, nowMs?: number) => void;
   applyEvent: (e: WireEvent, nowMs?: number) => void;
-  applyNeeds: (needs: Record<string, Needs>) => void;
+  applyNeeds: (needs: Record<string, Needs>, money?: Record<string, number>, jobs?: Record<string, number>) => void;
 }
 
 const FEED_MAX = 30;
@@ -195,6 +202,8 @@ function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap 
       return `${who} is ${ACTIVITY_OF[String(e.data.verb)] ?? "busy"} at ${placeName(map, e.data.place)}`;
     case "activity_ended":
       return e.data.reason === "done" ? `${who} finished ${ACTIVITY_OF[String(e.data.verb)] ?? "that"}` : null;
+    case "money":
+      return e.data.reason === "work" ? `${who} earned ${e.data.amount} coins at ${placeName(map, e.data.place)}` : null;
     case "patrolled":
       return `${who} checked on ${placeName(map, e.data.place)}`;
     default:
@@ -210,12 +219,13 @@ export const useWorld = create<WorldState>((set, get) => ({
   seq: 0,
   agents: {},
   feed: [],
+  openJobs: {},
   selected: null,
   yawIndex: 0,
   quality: "auto",
 
   reset: () =>
-    set({ map: null, connected: false, seq: 0, agents: {}, feed: [], selected: null, yawIndex: 0, quality: "auto" }),
+    set({ map: null, connected: false, seq: 0, agents: {}, feed: [], openJobs: {}, selected: null, yawIndex: 0, quality: "auto" }),
   rotate: (dir) => set((s) => ({ yawIndex: (s.yawIndex + dir + 4) % 4 })),
   setQuality: (quality) => set({ quality }),
   setSelected: (selected) => set({ selected }),
@@ -242,6 +252,7 @@ export const useWorld = create<WorldState>((set, get) => ({
         needs: a.needs,
         home: a.home,
         role: a.role,
+        money: a.money,
       };
     }
     // A fresh snapshot starts a fresh feed: say who is already here so it never looks empty.
@@ -249,7 +260,7 @@ export const useWorld = create<WorldState>((set, get) => ({
       .slice(0, FEED_MAX)
       .map((a) => ({ key: ++feedCounter, seq: s.seq, text: `${a.name} is in the city` }));
     const selected = get().selected;
-    set({ seq: s.seq, agents, feed, selected: selected && agents[selected] ? selected : null });
+    set({ seq: s.seq, agents, feed, openJobs: s.jobs ?? {}, selected: selected && agents[selected] ? selected : null });
   },
 
   applyEvent: (e, nowMs = now()) => {
@@ -278,6 +289,9 @@ export const useWorld = create<WorldState>((set, get) => ({
         break;
       case "activity_started":
         if (current) agents[id] = { ...current, activity: ACTIVITY_OF[String(e.data.verb)] ?? "idle" };
+        break;
+      case "money":
+        if (current) agents[id] = { ...current, money: (current.money ?? 0) + Number(e.data.amount ?? 0) };
         break;
       case "activity_ended":
         if (current) agents[id] = { ...current, activity: "idle" };
@@ -339,11 +353,14 @@ export const useWorld = create<WorldState>((set, get) => ({
     set({ seq: e.seq, agents, feed });
   },
 
-  applyNeeds: (needs) => {
+  applyNeeds: (needs, money = {}, jobs) => {
     const agents = { ...get().agents };
     for (const [id, n] of Object.entries(needs)) {
       if (agents[id]) agents[id] = { ...agents[id], needs: n };
     }
-    set({ agents });
+    for (const [id, m] of Object.entries(money)) {
+      if (agents[id]) agents[id] = { ...agents[id], money: m };
+    }
+    set(jobs ? { agents, openJobs: jobs } : { agents });
   },
 }));

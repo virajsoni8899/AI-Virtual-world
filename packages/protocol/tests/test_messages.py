@@ -88,6 +88,7 @@ def test_error_codes_complete() -> None:
         "BUSY",
         "MODERATION_BLOCKED",
         "SEAT_TAKEN",
+        "NOT_ENOUGH_MONEY",
     }
 
 

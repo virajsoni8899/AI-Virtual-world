@@ -1284,9 +1284,9 @@
   {"id": "loc:townhall", "name": "Town Hall", "description": "The columned town hall, where the city's decisions are made.", "anchor": "node:townhall_in", "indoor": true},
   {"id": "loc:office", "name": "Office Building", "description": "A tall glass office tower.", "anchor": "node:office_in", "indoor": true},
   {"id": "loc:mall", "name": "City Mall", "description": "A busy mall with a striped awning and big windows.", "anchor": "node:mall_in", "indoor": true},
-  {"id": "loc:cafe", "name": "Café", "description": "A cosy red-brick café with a striped awning.", "anchor": "node:cafe_in", "indoor": true, "verbs": ["eat"]},
+  {"id": "loc:cafe", "name": "Café", "description": "A cosy red-brick café with a striped awning.", "anchor": "node:cafe_in", "indoor": true, "verbs": ["eat"], "price": 8},
   {"id": "loc:police", "name": "Police Station", "description": "The police station, with a blue sign and patrol cars outside.", "anchor": "node:police_in", "indoor": true},
-  {"id": "loc:market", "name": "Market Hall", "description": "A covered market full of food stalls.", "anchor": "node:market_in", "indoor": true, "verbs": ["eat"]},
+  {"id": "loc:market", "name": "Market Hall", "description": "A covered market full of food stalls.", "anchor": "node:market_in", "indoor": true, "verbs": ["eat"], "price": 8},
   {"id": "loc:square", "name": "Whiteboard Square", "description": "A paved square with a big public whiteboard.", "anchor": "node:square_c", "indoor": false},
   {"id": "loc:park", "name": "Park", "description": "Trees, a pond and quiet benches.", "anchor": "node:park_4", "indoor": false, "verbs": ["relax"]},
   {"id": "loc:library", "name": "Library", "description": "A columned library full of public-domain books.", "anchor": "node:library_in", "indoor": true, "verbs": ["read"]},
@@ -1339,7 +1339,18 @@
   {"id": "home:house_2_6_2", "name": "House 35", "anchor": "node:house_2_6_2_in"},
   {"id": "home:house_2_6_3", "name": "House 36", "anchor": "node:house_2_6_3_in"}
  ],
- "roles": {"police": {"title": "Police officer", "duty": "Keep the city safe: walk your round, look around, and check that people are fine.", "beat": ["loc:mall", "loc:bank", "loc:square", "loc:hospital", "loc:cafe", "loc:park", "loc:market", "loc:police"]}},
+ "roles": {"police": {"title": "Police officer", "duty": "Keep the city safe: walk your round, look around, and check that people are fine.", "beat": ["loc:mall", "loc:bank", "loc:square", "loc:hospital", "loc:cafe", "loc:park", "loc:market", "loc:police"], "pay": 4}},
+ "jobs": [
+  {"id": "job:cafe", "title": "Barista", "place": "loc:cafe", "pay": 10, "shift_s": 60, "slots": 1},
+  {"id": "job:market", "title": "Stall keeper", "place": "loc:market", "pay": 11, "shift_s": 60, "slots": 2},
+  {"id": "job:mall", "title": "Shop assistant", "place": "loc:mall", "pay": 11, "shift_s": 60, "slots": 2},
+  {"id": "job:library", "title": "Library assistant", "place": "loc:library", "pay": 10, "shift_s": 60, "slots": 1},
+  {"id": "job:school", "title": "Teaching assistant", "place": "loc:school", "pay": 13, "shift_s": 75, "slots": 1},
+  {"id": "job:hospital", "title": "Hospital helper", "place": "loc:hospital", "pay": 14, "shift_s": 75, "slots": 2},
+  {"id": "job:office", "title": "Office clerk", "place": "loc:office", "pay": 14, "shift_s": 80, "slots": 3},
+  {"id": "job:factory", "title": "Factory worker", "place": "loc:factory", "pay": 20, "shift_s": 100, "slots": 3},
+  {"id": "job:warehouse", "title": "Porter", "place": "loc:warehouse", "pay": 18, "shift_s": 90, "slots": 2}
+ ],
  "buildings": [
   {"id": "bld:hospital", "place": "loc:hospital", "x": -40, "z": -41, "w": 22, "d": 18, "h": 12, "style": "hospital", "front": "s"},
   {"id": "bld:townhall", "place": "loc:townhall", "x": 0, "z": -81, "w": 22, "d": 16, "h": 13, "style": "civic", "front": "s"},
