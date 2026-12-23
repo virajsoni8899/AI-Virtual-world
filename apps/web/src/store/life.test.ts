@@ -36,6 +36,16 @@ describe("residents' daily life in the viewer", () => {
     expect(newest()).toBe("Sam finished eating");
   });
 
+  it("names the person or thing someone walks to, never an id", () => {
+    const s = useWorld.getState();
+    s.setMap({ ...map, objects: [{ id: "obj:bench", kind: "bench", name: "Bench", node: "n", verbs: [] }] });
+    s.applySnapshot({ type: "snapshot", seq: 1, agents: [agent, { ...agent, id: "agt_2", name: "Maya" }] });
+    s.applyEvent(event(2, "move_started", { to: "agt_2" }));
+    expect(newest()).toBe("Sam is walking to Maya");
+    s.applyEvent(event(3, "move_started", { to: "obj:bench" }));
+    expect(newest()).toBe("Sam is walking to Bench");
+  });
+
   it("updates needs without touching the rest, and ignores agents it does not know", () => {
     useWorld.getState().applyNeeds({ agt_1: { ...NEEDS, food: 12 }, agt_unknown: NEEDS });
     expect(sam().needs?.food).toBe(12);

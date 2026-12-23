@@ -210,8 +210,11 @@ function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap 
   switch (e.event) {
     case "agent_joined":
       return `${who} joined the city`;
-    case "move_started":
-      return `${who} is walking to ${placeName(map, e.data.to)}`;
+    case "move_started": {
+      const to = String(e.data.to);
+      const target = agents[to]?.name ?? map?.objects.find((o) => o.id === to)?.name ?? placeName(map, to);
+      return `${who} is walking to ${target}`;
+    }
     case "arrived":
       return e.data.place ? `${who} arrived at ${placeName(map, e.data.place)}` : `${who} stopped walking`;
     case "stopped":
