@@ -45,7 +45,7 @@ function canopy(): THREE.BufferGeometry {
 function lamp(): THREE.BufferGeometry {
   return mergeGeometries([
     painted(at(new THREE.CylinderGeometry(0.06, 0.09, 4.2, 6), 0, 2.1, 0), "#3d4566"),
-    painted(at(new THREE.BoxGeometry(0.5, 0.25, 0.5), 0, 4.25, 0), "#fff3b0"),
+    painted(at(new THREE.SphereGeometry(0.32, 12, 8), 0, 4.35, 0), "#fff6c2"),
   ]);
 }
 

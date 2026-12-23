@@ -3,11 +3,12 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWorld } from "../../store/world";
 import { buildLayout } from "../scene/layout";
-import { Character } from "../scene/Character";
+import { AnimeCrowd } from "./crowd/AnimeCrowd";
 import { Ground } from "./Ground";
 import { IsoCamera } from "./IsoCamera";
 import { KitCity } from "./kit/KitCity";
 import { QualityController, TIERS, type Tier } from "./quality";
+import { AgentOverlays, PlaceLabels } from "./Overlays";
 import { SkyBackdrop } from "./SkyBackdrop";
 
 interface Stats {
@@ -52,7 +53,6 @@ function QualityDriver({ onTier, onStats }: { onTier: (t: Tier) => void; onStats
 export function AnimeCity() {
   const map = useWorld((s) => s.map);
   const agents = useWorld((s) => s.agents);
-  const selected = useWorld((s) => s.selected);
   const setSelected = useWorld((s) => s.setSelected);
   const layout = useMemo(() => (map ? buildLayout(map) : null), [map]);
   const [tier, setTier] = useState<Tier>("high");
@@ -95,9 +95,9 @@ export function AnimeCity() {
         />
         <Ground map={map} layout={layout} />
         <KitCity map={map} layout={layout} tier={settings} />
-        {Object.values(agents).map((a) => (
-          <Character key={a.id} agent={a} selected={a.id === selected} onSelect={setSelected} />
-        ))}
+        <AnimeCrowd outlines={settings.outlines} />
+        <AgentOverlays ids={Object.keys(agents)} />
+        <PlaceLabels map={map} />
       </Canvas>
       {hud && stats && (
         <div className="hud">

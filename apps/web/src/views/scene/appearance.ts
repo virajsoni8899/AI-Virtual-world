@@ -1,14 +1,15 @@
 /** Deterministic looks and animation maths for agent avatars. */
 
 const SKIN = ["#f1c7a5", "#e0ac83", "#c68a5e", "#a86b43", "#7d4b2a", "#5a3520", "#f6d5bd", "#d9a07a"];
-const HAIR = ["#1d1a17", "#3b2a1e", "#6b4a2b", "#a0703f", "#d8b46a", "#8a8a8a", "#2b2b3a", "#7a2e1f"];
+const HAIR = ["#2b2140", "#5b3a29", "#a0703f", "#f2c46d", "#8a4fff", "#ff8fb8", "#4fa8f5", "#2d6a4f", "#e0e0f0", "#ff7a59"];
 const SHIRT = [
   "#e76f51", "#2a9d8f", "#264653", "#e9c46a", "#f4a261", "#457b9d", "#8d5a97", "#ffffff",
   "#3a5a40", "#bc4749", "#1d3557", "#ff99c8", "#6c757d", "#0077b6",
 ];
 const PANTS = ["#22223b", "#3d405b", "#4a4e69", "#2b2d42", "#6b705c", "#1b263b", "#5e503f", "#a5a58d"];
 const SHOES = ["#111111", "#f8f9fa", "#6f4e37", "#343a40", "#9d0208"];
-export const HAIR_STYLES = ["short", "long", "bun", "cap", "bald"] as const;
+export const HAIR_STYLES = ["short", "long", "bun", "twin", "spiky"] as const;
+const EYES = ["#3b2a5c", "#2b5d8c", "#3f7d4f", "#7a3e1f", "#5b2a6e", "#1f2a44"];
 
 export interface Appearance {
   skin: string;
@@ -17,6 +18,7 @@ export interface Appearance {
   shirt: string;
   pants: string;
   shoes: string;
+  eyes: string;
   height: number; // scale, 1 = 1.75 m
   build: number; // shoulder width scale
 }
@@ -47,6 +49,7 @@ export function appearanceFor(id: string): Appearance {
     shirt: pick(SHIRT, seed, 4),
     pants: pick(PANTS, seed, 5),
     shoes: pick(SHOES, seed, 6),
+    eyes: pick(EYES, seed, 9),
     height: 0.92 + (hash(`${seed}:7`) % 1000) / 1000 * 0.16,
     build: 0.92 + (hash(`${seed}:8`) % 1000) / 1000 * 0.16,
   };
