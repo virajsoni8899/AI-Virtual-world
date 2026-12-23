@@ -267,3 +267,18 @@ def test_lonely_agent_at_the_plaza_waits_for_company() -> None:
     )
     d = parse_decision(json.dumps({"thought": "x", "say": "Hello?", "do": "wait"}), alone)
     assert d.action == "wait"
+
+
+def test_does_not_repeat_its_own_recent_line() -> None:
+    o = obs()
+    memory = ["say {'text': 'Hey Ilex, what are you reading?'} -> accepted"]
+    raw = json.dumps({"thought": "x", "say": "Hey Ilex, what are you reading?", "do": "wait"})
+    assert parse_decision(raw, o, memory).action == "wait"
+    raw = json.dumps({"thought": "x", "say": "hey ilex,  what are you READING?", "do": "wait"})
+    assert parse_decision(raw, o, memory).action == "wait"  # same words, different case/spaces
+
+
+def test_rejects_field_names_and_placeholders_as_speech() -> None:
+    for junk in ("say_to", "text", "reply_to", "...", "<words>", "say"):
+        raw = json.dumps({"thought": "x", "say": junk, "do": "wait"})
+        assert parse_decision(raw, obs()).action == "wait", junk

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -116,8 +117,42 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
     ]
 
 
-def parse_decision(raw: str, obs: Observation) -> Decision:
-    """The model's answer as one action the world will accept, or ``wait``."""
+SCHEMA_WORDS = {
+    "say",
+    "say_to",
+    "text",
+    "to",
+    "reply_to",
+    "thought",
+    "do",
+    "go_to",
+    "emote",
+    "action",
+}
+_SAID_BEFORE = re.compile(r"""'text': (['"])(.*?)\1""")
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9 ]", "", re.sub(r"\s+", " ", text.lower())).strip()
+
+
+def _junk(text: str) -> bool:
+    """Small models sometimes echo a field name or a placeholder instead of real words."""
+    n = _norm(text)
+    bare = text.strip().strip("\"'").lower()
+    return (
+        bare in SCHEMA_WORDS
+        or n in {w.replace("_", "") for w in SCHEMA_WORDS}
+        or len(re.sub(r"[^a-z]", "", n)) < 2
+        or bool(re.fullmatch(r"<.*>", text.strip()))
+    )
+
+
+def parse_decision(raw: str, obs: Observation, memory: list[str] | None = None) -> Decision:
+    """The model's answer as one action the world will accept, or ``wait``.
+
+    ``memory`` holds the agent's recent action notes; a line it said recently is not repeated.
+    """
     try:
         data = json.loads(raw)
     except (ValueError, TypeError):
@@ -171,7 +206,12 @@ def parse_decision(raw: str, obs: Observation) -> Decision:
                 return Decision("move", {"to": random.choice(others)}, "look for people")
             return WAIT
         text = data.get("text")
-        if not isinstance(text, str) or not text.strip():
+        if not isinstance(text, str) or not text.strip() or _junk(text):
+            return WAIT
+        recent = {
+            _norm(m.group(2)) for line in (memory or [])[-6:] for m in _SAID_BEFORE.finditer(line)
+        }
+        if _norm(text) in recent:
             return WAIT
         params: dict[str, Any] = {"text": text.strip()[:SAY_MAX_CHARS]}
         to = data.get("to")

@@ -88,7 +88,7 @@ async def run_agent(
             except Exception as e:  # model offline or slow: keep living, try again later
                 log.warning("%s: model call failed (%s); waiting", name, e)
                 continue
-            decision = parse_decision(raw, obs)
+            decision = parse_decision(raw, obs, list(memory))
             if decision is WAIT:
                 log.info("%s waits", name)
                 continue
