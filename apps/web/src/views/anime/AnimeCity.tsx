@@ -5,8 +5,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useWorld } from "../../store/world";
 import { Cars } from "../traffic/Cars";
+import { Lawns, Woods } from "../planet/Greenery";
+import { nature } from "../planet/nature";
 import { Planet } from "../planet/Planet";
-import { CITY_ALT, MAX_ALT, PlanetCamera, planetCam } from "../planet/PlanetCamera";
+import { CITY_ALT, MAX_ALT, PlanetCamera, planetCam, viewFromUrl } from "../planet/PlanetCamera";
 import { districtFrame, type DistrictFrame } from "../planet/sphere";
 import { CITY_CENTRE, type District } from "../planet/terrain";
 import { buildLayout } from "../scene/layout";
@@ -16,7 +18,7 @@ import { KitCity } from "./kit/KitCity";
 import { fadeTarget, labelLevel, visibleTags, type LabelLevel } from "./labels";
 import { TagLayer, TagProjector } from "./Overlays";
 import { QualityController, TIERS, type Tier } from "./quality";
-import { toonMaterial } from "./toon";
+import { outlineMaterial, toonMaterial } from "./toon";
 
 interface Stats {
   fps: number;
@@ -27,7 +29,7 @@ interface Stats {
 
 /** Length of one world day in real seconds (4 h by default; `?day=120` speeds it up). */
 const DAY_S = Number(new URLSearchParams(location.search).get("day") ?? 4 * 3600);
-const SKY_DAY = new THREE.Color("#8ec9ff");
+const SKY_DAY = nature.uSky.value; // distant land fades into exactly this colour
 const SPACE = new THREE.Color("#0b1026");
 
 /** Measures frames, drives the quality controller, applies the tier's pixel ratio. */
@@ -99,12 +101,18 @@ function Sun({ frame, shadows, shadowMap }: { frame: DistrictFrame; shadows: boo
       }
       light.current.position.copy(target.position).addScaledVector(sunDir, 400);
       light.current.target = target;
+      // from space neither shadows nor ink outlines can be seen: do not spend time on them
+      const close = planetCam.alt < 1500;
+      light.current.shadow.autoUpdate = close;
+      outlineMaterial().visible = close;
       const day = THREE.MathUtils.clamp(sunDir.dot(frame.normal) * 3 + 0.3, 0.15, 1);
       light.current.intensity = 1.6 * day;
     }
+    nature.uSun.value.copy(sunDir);
     // sky: blue up close in daylight, deep space when far away
     const far = THREE.MathUtils.smoothstep(planetCam.alt, 700, 4000);
     const bg = scene.background instanceof THREE.Color ? scene.background : (scene.background = new THREE.Color());
+    nature.uHaze.value = 1 - far;
     bg.copy(SKY_DAY).lerp(SPACE, far);
   });
   return (
@@ -179,6 +187,12 @@ export function AnimeCity() {
       if (e.key === "f" || e.key === "F") setHud((h) => !h);
     };
     window.addEventListener("keydown", key);
+    const linked = viewFromUrl(location.search);
+    if (linked) {
+      planetCam.dir.copy(linked.dir);
+      planetCam.alt = linked.alt;
+      return () => window.removeEventListener("keydown", key);
+    }
     // arrive from space: start on the far side of the globe, then fly down to the City Centre
     planetCam.dir.copy(frame.normal).applyAxisAngle(new THREE.Vector3(0, 1, 0), -1.1).normalize();
     planetCam.alt = MAX_ALT;
@@ -205,9 +219,11 @@ export function AnimeCity() {
         <QualityDriver onTier={setTier} onStats={hud ? setStats : null} />
         <hemisphereLight args={["#ffffff", "#f3ecdc", 1.85]} />
         <Sun frame={frame} shadows={settings.shadows} shadowMap={settings.shadowMap} />
-        <Planet outlines={settings.outlines} />
+        <Planet />
+        <Woods frame={frame} sizeM={map.size_m ?? 300} />
         <group position={frame.origin} quaternion={frame.quaternion}>
           <Ground map={map} layout={layout} />
+          {tier !== "low" && <Lawns map={map} layout={layout} />}
           <KitCity map={map} layout={layout} tier={settings} hidden={hidden} />
           {fade && <GhostBuilding id={fade} />}
           {map.roads && <Cars roads={map.roads} outlines={settings.outlinesSmall} shadows={settings.shadows} />}

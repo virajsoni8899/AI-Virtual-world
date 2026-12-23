@@ -4,6 +4,8 @@ import type { CityMap } from "../../store/world";
 export const ROAD_W = 7;
 export const SIDEWALK_W = 3;
 export const BLOCK = 40;
+/** Buildings whose whole block is paved instead of lawn. */
+export const PAVED = new Set(["office", "tower", "mall", "shop", "cafe", "factory", "warehouse", "police"]);
 
 export interface Strip {
   id: string;

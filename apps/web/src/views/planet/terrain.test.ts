@@ -29,6 +29,19 @@ describe("terrain", () => {
     }
   });
 
+  it("has no sudden steps: the land around a city slopes into its surroundings", () => {
+    const frame = districtFrame(CITY_CENTRE.lat, CITY_CENTRE.lon);
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      let before = NaN;
+      for (let m = 0; m < 3000; m += 5) {
+        const h = elevationAt(localToWorld(frame, Math.cos(a) * m, 0, Math.sin(a) * m).normalize());
+        if (m) expect(Math.abs(h - before)).toBeLessThan(6);
+        before = h;
+      }
+    }
+  });
+
   it("has snowy poles and mountains somewhere", () => {
     expect(colourAt(latLonToUnit(88, 0), 10)).toBe("snow");
     let highest = 0;

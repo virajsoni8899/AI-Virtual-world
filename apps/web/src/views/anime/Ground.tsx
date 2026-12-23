@@ -3,7 +3,8 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CityMap } from "../../store/world";
-import { BLOCK, ROAD_W, SIDEWALK_W, type Layout } from "../scene/layout";
+import { BLOCK, PAVED, ROAD_W, SIDEWALK_W, type Layout } from "../scene/layout";
+import { grassMaterial, pondMaterial, soilMaterial } from "../planet/nature";
 import { PALETTE, toonMaterial } from "./toon";
 
 function flatRect(x: number, z: number, w: number, d: number, angle: number, y: number): THREE.BufferGeometry {
@@ -20,8 +21,6 @@ function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   parts.forEach((p) => p.dispose());
   return g;
 }
-
-const PAVED = new Set(["office", "tower", "mall", "shop", "cafe", "factory", "warehouse", "police"]);
 
 function streetParts(layout: Layout) {
   const asphalt: THREE.BufferGeometry[] = [];
@@ -80,12 +79,15 @@ export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
       const key = `${Math.round(b.x / BLOCK)},${Math.round(b.z / BLOCK)}`;
       if (b.style && PAVED.has(b.style) && !yards.has(key)) yards.set(key, block(b, 0.03));
     }
+    const water: THREE.BufferGeometry[] = [];
     const plots: THREE.BufferGeometry[] = [];
     const fields: THREE.BufferGeometry[] = [];
     const lines: THREE.BufferGeometry[] = [];
     for (const f of map.features ?? []) {
       const { x, z, w = 0, d = 0 } = f;
       if (f.kind === "plot") plots.push(flatRect(x, z, w, d, 0, 0.05));
+      const basin = { pond: [1.9, 0.15], fountain: [2.65, 0.63 * (f.scale ?? 1)] }[f.kind];
+      if (basin) water.push(new THREE.CircleGeometry(basin[0] * (f.scale ?? 1), 40).rotateX(-Math.PI / 2).translate(x, basin[1], z));
       if (f.kind !== "field") continue;
       for (let k = 0; k < 6; k++) if (k % 2) fields.push(flatRect(x - w / 2 + (w / 6) * (k + 0.5), z, w / 6, d, 0, 0.05));
       for (const s of [-1, 1]) {
@@ -108,18 +110,19 @@ export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
       plots: merged(plots),
       fields: merged(fields),
       lines: merged(lines),
+      water: merged(water),
     };
   }, [map, layout]);
 
-  const surface = (g: THREE.BufferGeometry | null, colour: string) =>
-    g && <mesh geometry={g} material={toonMaterial(colour)} receiveShadow />;
+  const surface = (g: THREE.BufferGeometry | null, look: string | THREE.Material) =>
+    g && <mesh geometry={g} material={typeof look === "string" ? toonMaterial(look) : look} receiveShadow />;
   return (
     <group>
       {/* no flat ground plate: the planet's levelled terrain is the grass (no square edges) */}
       {surface(geo.yards, "#ddd8cf")}
-      {surface(geo.plots, "#c9a27a")}
-      {surface(geo.park, PALETTE.grassPark)}
-      {surface(geo.fields, "#7cc26a")}
+      {surface(geo.plots, soilMaterial())}
+      {surface(geo.park, grassMaterial("#f2ffe0"))}
+      {surface(geo.fields, grassMaterial("#d3f0c4"))}
       {surface(geo.lines, "#ffffff")}
       {surface(geo.asphalt, PALETTE.road)}
       {surface(geo.pave, PALETTE.pavement)}
@@ -127,6 +130,7 @@ export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
       {surface(geo.plaza, PALETTE.plaza)}
       {surface(geo.square, PALETTE.square)}
       {surface(geo.paths, PALETTE.path)}
+      {surface(geo.water, pondMaterial())}
     </group>
   );
 }

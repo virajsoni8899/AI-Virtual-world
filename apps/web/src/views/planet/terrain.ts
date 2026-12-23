@@ -6,8 +6,9 @@ import { PLANET_RADIUS_M, latLonToUnit } from "./sphere";
 export const SEA_LEVEL_M = 0;
 /** Where the City Centre district sits. */
 export const CITY_CENTRE = { lat: 18, lon: 24 };
-/** Half-width of a district patch (metres); the levelled area reaches a bit past its corners. */
-export const DISTRICT_HALF_M = 155;
+/** Half-width of a district patch (metres): the first city and two more rings of blocks around it.
+ * The levelled area reaches a bit past its corners. */
+export const DISTRICT_HALF_M = 235;
 /** Heights and depths are tuned for a 1 km planet and scaled up with it (gently). */
 const RELIEF = 2;
 
@@ -63,7 +64,9 @@ function natural(dir: THREE.Vector3): number {
   // keep land under every district (and a margin of countryside around it)
   for (const n of districtNormals) {
     const a = Math.acos(THREE.MathUtils.clamp(dir.dot(n), -1, 1));
-    if (a < BLEND_ANGLE * 1.6) h = Math.max(h, 6 * (1 - a / (BLEND_ANGLE * 1.6)) + 2);
+    const bays = 1 + fbm(dir, 4, 4.7) * 0.9; // capes and bays instead of a round island
+    const out = THREE.MathUtils.smoothstep(a * bays, BLEND_ANGLE * 1.0, BLEND_ANGLE * 2.8);
+    h = Math.max(h, 8 - 200 * out); // sinks below any natural sea floor, so it ends without a step
   }
   return h * RELIEF;
 }
@@ -83,6 +86,12 @@ export function elevationAt(dir: THREE.Vector3): number {
     return plane * (1 - s) + h * s;
   }
   return h;
+}
+
+/** How wooded a spot is, 0..1. */
+export function forestAt(dir: THREE.Vector3): number {
+  const v = noise3(dir.x * 17, dir.y * 17, dir.z * 17) * 0.65 + noise3(dir.x * 41, dir.y * 41, dir.z * 41) * 0.45;
+  return THREE.MathUtils.smoothstep(v, 0.02, 0.3);
 }
 
 export type Biome = "deep" | "shallow" | "sand" | "grass" | "forest" | "rock" | "snow";

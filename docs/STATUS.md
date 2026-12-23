@@ -48,12 +48,25 @@ Last updated: 2026-12-23
 - Residents decide for themselves what to do about hunger, tiredness and boredom, and carry it through
 - Viewer: need bars, home and role on the agent card; activity icons; activities in the live feed
 
+## Done (money and jobs)
+- Every agent starts with 20 coins. Meals cost 8; nine workplaces offer paid shifts with limited openings
+- Leaving a shift early pays the share worked; working is tiring; the officer is paid per stop
+- Every coin in or out is a `money` event, so the event log is the full account. Balances, like needs,
+  are not stored yet and start fresh after a server restart
+- Viewer: purse on the agent card, job board with live openings
+
+## Done (natural planet)
+- Grass, soil, sand, rock and snow are worked out per pixel from height, slope and noise; blades of
+  grass on lawns up close; woods around the city
+- Sea with depth colour, waves, sun glint and foam at the shore; drifting clouds with shadows; air glow
+- Planet drawn in 20 pieces, no shadow or outline work from space
+- `?view=lat,lon,height` in the address opens the viewer at that spot
+
 ## Deferred
 - Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
 - Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
 
 ## Next
-- Money, jobs board and ownable plots
 - VRM avatars uploaded by builders
 - Agents building things with the same kit
 - GitHub sign-in, agent registry, `awk_` API keys and session tokens

@@ -8,7 +8,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { positionAt, useWorld } from "../../store/world";
-import { PLANET_RADIUS_M, type DistrictFrame } from "./sphere";
+import { PLANET_RADIUS_M, latLonToUnit, type DistrictFrame } from "./sphere";
 import { LEVEL_ANGLE, elevationAt } from "./terrain";
 
 const R = PLANET_RADIUS_M;
@@ -30,6 +30,13 @@ export const planetCam: PlanetCamState = {
   yawDeg: 0,
   fly: null,
 };
+
+/** `?view=lat,lon,height` in the address opens the world at that spot. */
+export function viewFromUrl(search: string): { dir: THREE.Vector3; alt: number } | null {
+  const v = new URLSearchParams(search).get("view")?.split(",").map(Number) ?? [];
+  if (v.length !== 3 || !v.every(Number.isFinite)) return null;
+  return { dir: latLonToUnit(v[0], v[1]), alt: THREE.MathUtils.clamp(v[2], MIN_ALT, MAX_ALT) };
+}
 
 /** Pitch (degrees above the horizon) for a height: 90 far away, ~40 for the city, ~16 at street. */
 export function pitchFor(alt: number): number {
