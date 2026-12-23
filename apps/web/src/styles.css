@@ -133,3 +133,10 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 .tag-anchor { position: absolute; left: 0; top: 0; will-change: transform; }
 .tag-anchor > * { position: absolute; transform: translate(-50%, -100%); }
 .tag-anchor > .above-head { transform: translate(-50%, -100%); }
+
+.districttag {
+  pointer-events: auto; cursor: pointer; border: 0; padding: 6px 14px; border-radius: 999px;
+  font: 700 14px Inter, system-ui, sans-serif; color: #1e2030; background: #ffffff;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3); white-space: nowrap;
+}
+.districttag:hover { background: #ffe6c7; }

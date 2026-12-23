@@ -58,7 +58,7 @@ function roadParts(roads: Strip[], intersections: Layout["intersections"]) {
 
 export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
   const geo = useMemo(() => {
-    const size = map.size_m + 8; // the city is an island: sky shows around it
+    const size = map.size_m + 8; // sits on levelled planet ground of the same green
     const nodes = new Map(map.nodes.map((n) => [n.id, n]));
     const roads = roadParts(layout.roads, layout.intersections);
     const paths = merged(layout.paths.map((p) => flatRect(p.x, p.z, p.length, 2.2, p.angle, 0.04)));
@@ -75,7 +75,6 @@ export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
     const parkGeo = kn ? flatRect(kn.x, kn.z, 15, 15, 0, 0.01) : null;
     return {
       ground: new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2),
-      edge: new THREE.BoxGeometry(size, 3, size).translate(0, -1.52, 0),
       ...roads,
       paths,
       plaza: merged(squares),
@@ -87,7 +86,6 @@ export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
   return (
     <group>
       <mesh geometry={geo.ground} material={toonMaterial(PALETTE.grass)} receiveShadow />
-      <mesh geometry={geo.edge} material={toonMaterial("#c9a27a")} />
       {geo.park && <mesh geometry={geo.park} material={toonMaterial(PALETTE.grassPark)} receiveShadow />}
       {geo.asphalt && <mesh geometry={geo.asphalt} material={toonMaterial(PALETTE.road)} receiveShadow />}
       {geo.pave && <mesh geometry={geo.pave} material={toonMaterial(PALETTE.pavement)} receiveShadow />}

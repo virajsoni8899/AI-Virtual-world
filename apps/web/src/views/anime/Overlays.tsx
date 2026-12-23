@@ -10,6 +10,8 @@ import * as THREE from "three";
 import { positionAt, useWorld, type AgentView, type CityMap } from "../../store/world";
 import { appearanceFor } from "../scene/appearance";
 import { DISPLAY_SCALE } from "./crowd/rig";
+import type { DistrictFrame } from "../planet/sphere";
+import { DISTRICTS, type District } from "../planet/terrain";
 
 const EMOTE_ICON: Record<string, string> = { wave: "👋", nod: "🙂", laugh: "😂", cheer: "🎉", shrug: "🤷" };
 
@@ -61,11 +63,31 @@ function AgentTag({ agent, selected }: { agent: AgentView; selected: boolean }) 
 }
 
 /** Plain DOM layer over the canvas (render it as a sibling of <Canvas>). */
-export function TagLayer({ ids, showPlaces, map }: { ids: readonly string[]; showPlaces: boolean; map: CityMap }) {
+export function TagLayer({
+  ids,
+  showPlaces,
+  showDistricts,
+  map,
+  onDistrict,
+}: {
+  ids: readonly string[];
+  showPlaces: boolean;
+  showDistricts: boolean;
+  map: CityMap;
+  onDistrict: (d: District) => void;
+}) {
   const agents = useWorld((s) => s.agents);
   const selected = useWorld((s) => s.selected);
   return (
-    <div className="tag-layer" aria-hidden>
+    <div className="tag-layer">
+      {showDistricts &&
+        DISTRICTS.map((d) => (
+          <div key={d.id} className="tag-anchor" ref={register(`district:${d.id}`)}>
+            <button className="districttag" onClick={() => onDistrict(d)}>
+              📍 {d.name}
+            </button>
+          </div>
+        ))}
       {showPlaces &&
         map.places.map((p) => (
           <div key={p.id} className="tag-anchor" ref={register(`place:${p.id}`)}>
@@ -80,15 +102,19 @@ export function TagLayer({ ids, showPlaces, map }: { ids: readonly string[]; sho
 const v = new THREE.Vector3();
 
 /** Inside <Canvas>: projects every registered label to the screen once per frame. */
-export function TagProjector({ map }: { map: CityMap }) {
+export function TagProjector({ map, frame }: { map: CityMap; frame: DistrictFrame }) {
   const { camera, size } = useThree();
+  const normal = new THREE.Vector3();
+  const toCam = new THREE.Vector3();
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   useFrame(() => {
     const agents = useWorld.getState().agents;
     const now = performance.now();
     for (const [key, el] of anchors) {
       const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
-      if (kind === "agent") {
+      if (kind === "district") {
+        v.set(0, 30, 0); // the district's own label floats above its centre
+      } else if (kind === "agent") {
         const a = agents[id];
         if (!a) continue;
         const { x, z } = positionAt(a, now);
@@ -100,8 +126,11 @@ export function TagProjector({ map }: { map: CityMap }) {
         if (!place || !n) continue;
         v.set(n.x, place.indoor ? 11 : 5, n.z);
       }
+      v.applyQuaternion(frame.quaternion).add(frame.origin); // district -> planet coordinates
+      normal.copy(v).normalize();
+      const behindPlanet = toCam.copy(camera.position).sub(v).dot(normal) < 0;
       v.project(camera);
-      const off = v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2;
+      const off = behindPlanet || v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2;
       el.style.display = off ? "none" : "";
       if (!off) {
         const sx = ((v.x + 1) / 2) * size.width;
