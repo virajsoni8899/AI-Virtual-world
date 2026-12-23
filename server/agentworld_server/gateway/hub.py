@@ -11,6 +11,7 @@ import logging
 from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from agentworld_server.persistence.store import Store
@@ -40,6 +41,7 @@ class Hub:
         max_unsaved: int = DEFAULT_MAX_UNSAVED,
         outbox_size: int = 256,
         roles: Mapping[str, str] | None = None,
+        save_path: Path | None = None,
     ) -> None:
         self.world = world
         self.store = store
@@ -47,6 +49,8 @@ class Hub:
         self.max_unsaved = max_unsaved
         self.outbox_size = outbox_size
         self.roles = dict(roles or {})  # agent name -> role, set by whoever runs the world
+        self.save_path = save_path  # where a city that has grown is kept
+        self._saved_city: object = world.city
         self._agents: dict[str, Outbox] = {}
         self._spectators: set[Outbox] = set()
         self._pending: list[WorldEvent] = []
@@ -134,6 +138,7 @@ class Hub:
             self._pending = []
         result.at = datetime.now(UTC)
         self.deliver(result)
+        self._save_city()
         if self._spectators and result.tick % max(1, round(NEEDS_EVERY_S / self.tick_s)) == 0:
             self._send_needs()
         if result.events or result.actions:
@@ -144,6 +149,19 @@ class Hub:
         await self._flush()
         return result
 
+    def _save_city(self) -> None:
+        """Keep a grown city, so what agents built is still there after a restart."""
+        if self.save_path is None or self.world.city is self._saved_city:
+            return
+        self._saved_city = self.world.city
+        try:
+            self.save_path.parent.mkdir(parents=True, exist_ok=True)
+            part = self.save_path.with_suffix(".part")
+            part.write_text(json.dumps(self.world.city.raw, ensure_ascii=False), encoding="utf-8")
+            part.replace(self.save_path)  # all or nothing: never a half-written city
+        except OSError:
+            log.exception("could not save the city")
+
     def _send_needs(self) -> None:
         msg = {
             "v": "0.1",
@@ -151,6 +169,7 @@ class Hub:
             "agents": self.world.public_needs(),
             "money": self.world.public_money(),
             "jobs": self.world.open_jobs(),
+            "sites": self.world.sites(),
         }
         text = json.dumps(msg)
         for spec in list(self._spectators):

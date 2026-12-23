@@ -13,7 +13,8 @@ from typing import Any, Literal
 
 from awp.actions import EMOTE_KINDS, SAY_MAX_CHARS
 
-from .city import City
+from . import growth
+from .city import City, parse_city
 from .graph import WalkGraph
 from .needs import (
     NEARLY_FULL,
@@ -34,7 +35,7 @@ AckStatus = Literal["accepted", "rejected", "duplicate"]
 Activity = str  # idle, walking, sitting, or the state of one of needs.VERBS
 
 PERCEPTION_RADIUS_M = 20.0
-ACTIONS = ("move", "stop", "look", "say", "emote", "interact", "wait")
+ACTIONS = ("move", "stop", "look", "say", "emote", "interact", "build", "wait")
 HEARING_RADIUS_M = 15.0
 SAYS_PER_WINDOW = 10
 SAY_WINDOW_S = 60.0
@@ -45,6 +46,8 @@ EMOTE_SHOWN_S = 10.0
 SIT_RANGE_M = 1.5
 PERSONAL_SPACE_M = 1.0
 STANDING_RINGS = ((1.25, 6), (2.5, 12))  # (metres from the anchor, how many people)
+NAME_MAX_CHARS = 30
+SHOP_SHARE = 4  # an owner earns this for each full shift someone else works in their place
 EPS = 1e-9
 
 
@@ -155,8 +158,7 @@ class World:
         tick_s: float = 0.1,
         max_seen_per_agent: int = 2000,
     ) -> None:
-        self.city = city
-        self.graph = WalkGraph(city)
+        self._use(city)
         self.speed_mps = speed_mps
         self.tick_s = tick_s
         self.step_m = speed_mps * tick_s
@@ -168,11 +170,25 @@ class World:
         self._seen: dict[str, OrderedDict[str, None]] = {}
         self._looks: list[str] = []
         self._seats: dict[str, str] = {}  # seat object id -> agent id
+
+    def _use(self, city: City) -> None:
+        self.city = city
+        self.graph = WalkGraph(city)
         self._homes = frozenset(city.homes)
         self._job_at: dict[str, Job] = {j.place: j for j in city.jobs.values()}
         self._place_by_node: dict[str, str] = {}
         for p in sorted(city.places.values(), key=lambda p: p.id):
             self._place_by_node.setdefault(p.anchor, p.id)
+
+    def _change_city(self, raw: dict[str, Any]) -> None:
+        """Swap in a grown city. Nodes never move, so people keep standing and walking where they
+        are; only what a spot is called or offers can change."""
+        self._use(parse_city(raw))
+        for a in self._agents.values():
+            if a.move:
+                a.move.goal_place = self._place_by_node.get(a.move.goal_node)
+            elif a.node:
+                a.place = self._place_by_node.get(a.node)
 
     # --- public API ---------------------------------------------------------------------------
 
@@ -210,7 +226,7 @@ class World:
         place = self.city.places[at]
         node = self.city.nodes[place.anchor]
         x, z = self._standing_spot(agent_id, node.id)
-        home = self._free_home(agent_id)
+        home = self._free_home(agent_id, name)
         a = _Agent(agent_id, name, x, z, node.id, place.id, home=home)
         a.needs = starting_needs(agent_id)
         a.role = role if role in self.city.roles else None
@@ -220,8 +236,11 @@ class World:
             data["role"] = a.role
         return [self._event("agent_joined", agent_id, place.id, data)]
 
-    def _free_home(self, agent_id: str) -> str | None:
+    def _free_home(self, agent_id: str, name: str) -> str | None:
         """The same agent lands on the same home after a restart unless someone took it first."""
+        for p in self.city.places.values():
+            if p.owner == name and "sleep" in p.verbs:
+                return p.id  # the house they built
         homes = self.city.homes
         if not homes:
             return None
@@ -368,6 +387,7 @@ class World:
             "nearby_objects": nearby_objects,
             "places": places,
             "jobs": self._jobs_view() if a.role is None else [],
+            "building": self._building_view(a),
             "recent_speech": [
                 {**entry, "age_s": round((self.tick - heard_at) * self.tick_s, 1)}
                 for heard_at, entry in a.heard.recent(self.tick, self._ticks(SPEECH_MEMORY_S))
@@ -400,6 +420,27 @@ class World:
                 entry["elapsed_s"] = round(elapsed, 2)
             agents.append(entry)
         return {"seq": self.last_seq, "agents": agents, "jobs": self.open_jobs()}
+
+    def sites(self) -> dict[str, float]:
+        """How far along each building site is, 0..1."""
+        return {s["id"]: round(s["done_s"] / s["work_s"], 3) for s in self.city.sites.values()}
+
+    def _own_site(self, a: _Agent) -> str | None:
+        return next((s["place"] for s in self.city.sites.values() if s["owner"] == a.name), None)
+
+    def _building_view(self, a: _Agent) -> dict[str, Any]:
+        raw = self.city.raw
+        costs = {k: v.cost for k, v in growth.KINDS.items()}
+        street_at = raw.get("expand_at")
+        if street_at is None or growth.next_cell(raw, None) is None:
+            street_at = None
+            del costs["street"]
+        return {
+            "plots": growth.plots(raw),
+            "street_at": street_at,
+            "costs": costs,
+            "yours": self._own_site(a),
+        }
 
     def public_money(self) -> dict[str, int]:
         """For the viewer only, like needs."""
@@ -442,7 +483,8 @@ class World:
     def _verbs_for(self, a: _Agent, place_id: str) -> list[str]:
         if place_id in self._homes and place_id != a.home:
             return []  # visiting is fine, sleeping in someone else's bed is not
-        verbs = list(self.city.places[place_id].verbs)
+        place = self.city.places[place_id]
+        verbs = [v for v in place.verbs if v != "sleep" or place.owner in (None, a.name)]
         if place_id in self._job_at and a.role is None:  # a role is a job already
             verbs.append(WORK)
         return verbs
@@ -506,6 +548,8 @@ class World:
             return self._emote(a, intent.params)
         if intent.action == "interact":
             return self._interact(a, intent.params)
+        if intent.action == "build":
+            return self._build(a, intent.params)
         raise _Reject("INVALID_PARAMS", f"action {intent.action!r} is not available yet")
 
     def _standing_spot(self, agent_id: str, node_id: str) -> tuple[float, float]:
@@ -621,7 +665,58 @@ class World:
         eta = math.ceil((100 - have) / VERBS[verb].per_s - EPS)
         data = {"verb": verb, "place": a.place, "eta_s": eta}
         started = self._event("activity_started", a.id, a.place, data)
-        return [*ended, started, *self._pay(a, -price, "meal")]
+        paid = [*self._pay(a, -price, "meal"), *self._pay_owner(a, a.place, price)]
+        return [*ended, started, *paid]
+
+    def _build(self, a: _Agent, params: dict[str, Any]) -> list[WorldEvent]:
+        self._awake(a)
+        kind = params.get("kind")
+        if not isinstance(kind, str) or kind not in growth.KINDS:
+            raise _Reject("INVALID_PARAMS", f"kind must be one of {', '.join(growth.KINDS)}")
+        what = growth.KINDS[kind]
+        raw = self.city.raw
+        name = params.get("name")
+        if name is None:
+            name = f"{a.name}'s {what.label}"[:NAME_MAX_CHARS]
+        if not isinstance(name, str) or not name.isprintable() or not name.strip():
+            raise _Reject("INVALID_PARAMS", "'name' must be a line of text")
+        if len(name) > NAME_MAX_CHARS:
+            raise _Reject("INVALID_PARAMS", f"'name' can have at most {NAME_MAX_CHARS} characters")
+        if contains_url(name):
+            raise _Reject("MODERATION_BLOCKED", "links are not allowed in names")
+        if kind == "street":
+            at = raw.get("expand_at")
+            if at is None or a.place != at:
+                raise _Reject("OUT_OF_RANGE", "new streets are decided at Town Hall")
+        elif a.place is None or a.place not in growth.plots(raw):
+            raise _Reject("OUT_OF_RANGE", "you can only build while standing on an empty plot")
+        if self._own_site(a):
+            raise _Reject("BUSY", "finish the building you have started first")
+        if a.money < what.cost:
+            raise _Reject("NOT_ENOUGH_MONEY", f"that costs {what.cost}, you have {a.money}")
+        if kind == "street":
+            side = params.get("side")
+            if side is not None and side not in growth.SIDES:
+                raise _Reject("INVALID_PARAMS", "side must be n, e, s or w")
+            cell = growth.next_cell(raw, side)
+            if cell is None:
+                raise _Reject("INVALID_PARAMS", "there is no room for a new street there")
+            grown = growth.start_street(raw, cell, a.name)
+        else:
+            grown = growth.start_building(raw, str(a.place), kind, name.strip(), a.name)
+        self._change_city(grown)
+        site = grown["sites"][-1]
+        data = {"kind": kind, "name": site["name"], "place": site["place"]}
+        started = self._event("build_started", a.id, a.place, data)
+        return [started, *self._pay(a, -what.cost, "building")]
+
+    def _pay_owner(self, customer: _Agent, place_id: str | None, amount: int) -> list[WorldEvent]:
+        """What people spend in a place someone built goes to them, if they are around."""
+        name = self.city.places[place_id].owner if place_id else None
+        owner = next((o for o in self._agents.values() if o.name == name), None)
+        if owner is None or owner is customer:
+            return []
+        return self._pay(owner, amount, "sale", place_id)
 
     def _start_work(self, a: _Agent, job: Job) -> list[WorldEvent]:
         if self.open_jobs()[job.id] <= 0:
@@ -631,12 +726,14 @@ class World:
         data = {"verb": WORK, "place": a.place, "eta_s": job.shift_s, "job": job.id}
         return [*ended, self._event("activity_started", a.id, a.place, data)]
 
-    def _pay(self, a: _Agent, amount: int, reason: str) -> list[WorldEvent]:
+    def _pay(
+        self, a: _Agent, amount: int, reason: str, place: str | None = None
+    ) -> list[WorldEvent]:
         """Every coin that changes hands goes through here, so the event log is the full account."""
         if amount == 0:
             return []
         a.money += amount
-        data = {"amount": amount, "reason": reason, "place": a.place}
+        data = {"amount": amount, "reason": reason, "place": place or a.place}
         ev = self._event("money", a.id, a.place, data)
         ev.personal[a.id] = {"balance": a.money}  # only the owner learns the balance
         return [ev]
@@ -650,7 +747,9 @@ class World:
         if a.job is None:
             return [ended]
         job, a.job = self.city.jobs[a.job], None  # paid for the part of the shift that was worked
-        return [ended, *self._pay(a, job.pay * min(a.worked_s, job.shift_s) // job.shift_s, WORK)]
+        wage = self._pay(a, job.pay * min(a.worked_s, job.shift_s) // job.shift_s, WORK)
+        full = a.worked_s >= job.shift_s
+        return [ended, *wage, *(self._pay_owner(a, job.place, SHOP_SHARE) if full else [])]
 
     def _live_one_second(self) -> list[WorldEvent]:
         """Needs fall with time; the activity in progress fills one of them."""
@@ -665,9 +764,29 @@ class World:
                     events.extend(self._end_activity(a, "done"))
             elif a.job:
                 a.worked_s += 1
+                if a.job in self.city.sites:
+                    self.city.sites[a.job]["done_s"] += 1
                 fill(a.needs, "energy", -WORK_TIRES_PER_MIN / 60)
                 if a.worked_s >= self.city.jobs[a.job].shift_s:
                     events.extend(self._end_activity(a, "done"))
+        for job_id, site in list(self.city.sites.items()):
+            if site["done_s"] >= site["work_s"]:
+                events.extend(self._finish_site(job_id, site))
+        return events
+
+    def _finish_site(self, job_id: str, site: dict[str, Any]) -> list[WorldEvent]:
+        crew = [a for a in self._agents.values() if a.job == job_id]
+        events = [e for a in crew for e in self._end_activity(a, "done")]
+        self._change_city(growth.finish(self.city.raw, site["id"]))
+        owner = next((a for a in self._agents.values() if a.name == site["owner"]), None)
+        place = self.city.places[site["place"]]
+        if owner and "sleep" in place.verbs:
+            owner.home = place.id
+        # someone has to be the one it happened to: the owner, else whoever laid the last brick
+        actor = owner or (crew[0] if crew else None)
+        if actor:
+            data = {"kind": site["kind"], "name": place.name, "place": place.id}
+            events.append(self._event("built", actor.id, place.id, data))
         return events
 
     def _on_beat(self, a: _Agent) -> list[WorldEvent]:

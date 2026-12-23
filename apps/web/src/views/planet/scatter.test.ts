@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import cityJson from "../../../../../world/city.json";
 import type { CityMap } from "../../store/world";
-import { BLOCK, ROAD_W, SIDEWALK_W, buildLayout } from "../scene/layout";
+import { BLOCK, ROAD_W, SIDEWALK_W, buildLayout, cityBlocks } from "../scene/layout";
 import { NOISE_N, noiseVolume } from "./noise";
 import { grassTufts, woodland } from "./scatter";
 import { districtFrame } from "./sphere";
@@ -28,14 +28,19 @@ describe("grass blades", () => {
 
 describe("woodland", () => {
   const frame = districtFrame(CITY_CENTRE.lat, CITY_CENTRE.lon);
-  const local = (size: number) =>
-    woodland(frame, size, 600).map((t) => t.pos.clone().sub(frame.origin).applyQuaternion(frame.quaternion.clone().invert()));
+  const local = (blocks: ReadonlySet<string>) =>
+    woodland(frame, blocks, 600).map((t) => t.pos.clone().sub(frame.origin).applyQuaternion(frame.quaternion.clone().invert()));
   it("surrounds the city and is cleared as the city grows", () => {
-    for (const size of [300, 380]) {
-      const trees = local(size);
-      expect(trees.length).toBeGreaterThan(200);
-      for (const p of trees) expect(Math.max(Math.abs(p.x), Math.abs(p.z))).toBeGreaterThan(size / 2);
-    }
+    const blocks = cityBlocks(map);
+    expect(blocks.size).toBe(49);
+    const before = local(blocks);
+    expect(before.length).toBeGreaterThan(200);
+    for (const p of before) expect(Math.max(Math.abs(p.x), Math.abs(p.z))).toBeGreaterThan(145);
+    const grown = new Set(blocks);
+    for (let b = -3; b <= 3; b++) grown.add(`4,${b}`);
+    const after = local(grown);
+    expect(after.length).toBeLessThan(before.length);
+    for (const p of after) expect(p.x > 140 && p.x < 185 && Math.abs(p.z) < 145).toBe(false);
   });
 });
 

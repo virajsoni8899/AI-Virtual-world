@@ -28,3 +28,6 @@ apps/web/dist/
 Thumbs.db
 .idea/
 .vscode/
+
+# The city as agents have changed it (AW_SAVE_PATH)
+var/

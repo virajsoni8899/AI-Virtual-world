@@ -232,6 +232,11 @@ class Agent:
         """Do something your current place offers, such as ``eat`` at the café."""
         return await self.act("interact", {"verb": verb})
 
+    async def build(self, kind: str, name: str | None = None, side: str | None = None) -> Ack:
+        """Build on the empty plot you stand on, or a new ``street`` from Town Hall."""
+        params = {"kind": kind, "name": name, "side": side}
+        return await self.act("build", {k: v for k, v in params.items() if v is not None})
+
     async def look(self) -> Ack:
         return await self.act("look")
 

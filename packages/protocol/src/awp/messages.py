@@ -16,7 +16,7 @@ PROTOCOL_VERSION: Final = "0.1"
 MAX_MESSAGE_BYTES: Final = 8192
 ULID_PATTERN: Final = r"^[0-9A-HJKMNP-TV-Z]{26}$"
 
-ActionName = Literal["move", "stop", "look", "inspect", "say", "emote", "interact", "wait"]
+ActionName = Literal["move", "stop", "look", "inspect", "say", "emote", "interact", "build", "wait"]
 ByeReason = Literal["client_exit", "replaced", "suspended", "server_restart"]
 
 
@@ -130,6 +130,15 @@ class JobView(_Model):
     open: int  # how many more people it can take right now
 
 
+class BuildingView(_Model):
+    """What you could have built, and where."""
+
+    plots: list[str] = Field(default_factory=list)  # empty plots
+    street_at: str | None = None  # where new streets are decided; None: no room left
+    costs: dict[str, int] = Field(default_factory=dict)  # by kind
+    yours: str | None = None  # the site you have started and that is not finished yet
+
+
 class Capabilities(_Model):
     actions: list[str]
 
@@ -184,6 +193,7 @@ class Observation(_Message):
     nearby_objects: list[NearbyObject]
     places: list[PlaceEta]
     jobs: list[JobView] = Field(default_factory=list)
+    building: BuildingView = Field(default_factory=BuildingView)
     recent_speech: list[HeardSpeech]
     capabilities: Capabilities
 

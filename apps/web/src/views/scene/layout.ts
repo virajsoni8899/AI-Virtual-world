@@ -52,6 +52,13 @@ export interface Layout {
   buildings: BuildingSpec[];
 }
 
+/** The blocks that belong to the city, by the grid position of their centre (0,0 is the plaza). */
+export function cityBlocks(map: CityMap): Set<string> {
+  const west = 3; // grid cell 3,3 is the middle of the first city
+  return new Set((map.blocks ?? []).map(([i, j]) => `${i - west},${j - west}`));
+}
+export const blockKey = (x: number, z: number) => `${Math.round(x / BLOCK)},${Math.round(z / BLOCK)}`;
+
 const SIDES: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const onPavement = (id: string) => id.startsWith("node:pv_") || id.startsWith("node:gate_");
 
@@ -136,11 +143,15 @@ export function buildLayout(map: CityMap): Layout {
     }
   }
   // Gardens: trees in the free corners and gaps of every block.
-  const half = (map.size_m ?? 0) / 2;
-  const reach = Math.floor((half - 10) / BLOCK) * BLOCK;
+  const GRID = 8; // blocks either way: more than the level ground around the city can hold
+  const blocks = cityBlocks(map);
   if (roads.length) {
-    for (let cx = -reach; cx <= reach; cx += BLOCK) {
-      for (let cz = -reach; cz <= reach; cz += BLOCK) {
+    for (let bx = -GRID; bx <= GRID; bx++) {
+      for (let bz = -GRID; bz <= GRID; bz++) {
+        if (!blocks.has(`${bx},${bz}`)) continue;
+        const [cx, cz] = [bx * BLOCK, bz * BLOCK];
+        // numbered by position, so trees elsewhere stay as they are when the city grows
+        seed = 10_000 + ((bx + GRID) * (2 * GRID + 1) + bz + GRID) * 25;
         for (const dx of [-12.3, -7, 0, 7, 12.3]) {
           for (const dz of [-12.3, -7, 0, 7, 12.3]) {
             const x = cx + dx;

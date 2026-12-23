@@ -1,7 +1,14 @@
 import json
 from typing import Any
 
-from brain import DECISION_SCHEMA, build_messages, decision_schema, parse_decision, should_think
+from brain import (
+    DECISION_SCHEMA,
+    Decision,
+    build_messages,
+    decision_schema,
+    parse_decision,
+    should_think,
+)
 
 from awp import Observation
 
@@ -405,7 +412,7 @@ JOBS = [job("loc:mall", 11, 60), job("loc:factory", 20, 100), job("loc:park", 99
 def town(needs: dict[str, int] | None = None, money: int = 50, **over: Any) -> Observation:
     fine = {"food": 90, "energy": 90, "fun": 90, "social": 90}
     self_ = me(needs={**fine, **(needs or {})}, money=money)
-    return obs(self=self_, places=PRICED, **{"jobs": JOBS, **over})
+    return obs(self=self_, **{"places": PRICED, "jobs": JOBS, **over})
 
 
 def test_work_is_offered_and_comes_first_when_short_of_money() -> None:
@@ -435,3 +442,56 @@ def test_prompt_shows_purse_and_open_jobs() -> None:
     user = json.loads(build_messages(PERSONA, town(money=5), [])[-1]["content"])
     assert user["you"]["coins"] == 5 and "short of money" in user["you"]["feeling"]
     assert [j["at"] for j in user["jobs"]] == ["loc:mall", "loc:factory"]
+
+
+LAND = {
+    "plots": ["loc:plot_a", "loc:plot_b"],
+    "street_at": "loc:townhall",
+    "costs": {"garden": 20, "cafe": 64, "street": 44},
+}
+WITH_LAND = [
+    *PRICED,
+    {"id": "loc:plot_a", "name": "Empty Plot A", "eta_s": 90, "verbs": []},
+    {"id": "loc:plot_b", "name": "Empty Plot B", "eta_s": 70, "verbs": []},
+    {"id": "loc:townhall", "name": "Town Hall", "eta_s": 50, "verbs": []},
+]
+
+
+def land(money: int, **over: Any) -> Observation:
+    return town(money=money, places=WITH_LAND, **{"building": LAND, **over})
+
+
+def test_building_is_offered_when_there_is_money_left_for_a_meal() -> None:
+    assert not [c for c in choices(land(27)) if c.startswith("build_")]
+    assert [c for c in choices(land(28)) if c.startswith("build_")] == ["build_garden"]
+    assert "build_cafe" in choices(land(100)) and "build_street" in choices(land(100))
+    busy = land(100, building={**LAND, "yours": "loc:plot_a"})
+    assert not [c for c in choices(busy) if c.startswith("build_")]
+    assert "build_garden" not in choices(land(100, building={**LAND, "plots": []}))
+
+
+def test_walks_to_the_nearest_plot_and_builds_there() -> None:
+    raw = {"thought": "", "say": "", "do": "build_cafe", "name_it": "Maya's Corner"}
+    d = parse_decision(json.dumps(raw), land(100))
+    assert (d.action, d.params) == ("move", {"to": "loc:plot_b"})
+    assert isinstance(d.then, Decision)
+    assert (d.then.action, d.then.params) == ("build", {"kind": "cafe", "name": "Maya's Corner"})
+    d = parse_decision(json.dumps({**raw, "do": "build_street"}), land(100))
+    assert d.params == {"to": "loc:townhall"}
+    assert isinstance(d.then, Decision) and d.then.params == {"kind": "street"}
+
+
+def test_a_useless_name_is_left_to_the_world() -> None:
+    for bad in ("", "name_it", "see www.x.com", "x" * 60):
+        raw = {"thought": "", "say": "", "do": "build_cafe", "name_it": bad}
+        d = parse_decision(json.dumps(raw), land(100))
+        assert isinstance(d.then, Decision) and d.then.params == {"kind": "cafe"}, bad
+
+
+def test_works_on_its_own_site_before_other_jobs() -> None:
+    jobs = [*JOBS, job("loc:plot_a", 12, 60, open_=2)]
+    o = land(100, jobs=jobs, building={**LAND, "yours": "loc:plot_a"})
+    d = parse_decision(json.dumps({"thought": "", "say": "", "do": "work"}), o)
+    assert d.params == {"to": "loc:plot_a"}
+    user = json.loads(build_messages(PERSONA, o, [])[-1]["content"])
+    assert user["you"]["being_built_for_you_at"] == "loc:plot_a"

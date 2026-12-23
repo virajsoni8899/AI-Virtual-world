@@ -1,7 +1,7 @@
 /** Where grass blades and wild trees grow. Pure placement: no rendering here. */
 import * as THREE from "three";
 import type { CityMap } from "../../store/world";
-import { BLOCK, PAVED, ROAD_W, SIDEWALK_W, seeded, type Layout } from "../scene/layout";
+import { BLOCK, PAVED, ROAD_W, SIDEWALK_W, blockKey as key, cityBlocks, seeded, type Layout } from "../scene/layout";
 import { PLANET_RADIUS_M, localToWorld, type DistrictFrame } from "./sphere";
 import { elevationAt, forestAt } from "./terrain";
 
@@ -19,21 +19,16 @@ export function grassTufts(map: CityMap, layout: Layout, perM2: number): Tuft[] 
   const inner = BLOCK / 2 - ROAD_W / 2 - SIDEWALK_W - 0.4;
   const step = 1 / Math.sqrt(perM2);
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
-  const key = (x: number, z: number) => `${Math.round(x / BLOCK)},${Math.round(z / BLOCK)}`;
   const paved = new Set<string>();
   for (const b of layout.buildings) if (b.style && PAVED.has(b.style)) paved.add(key(b.x, b.z));
   for (const p of map.places) {
     const n = nodes.get(p.anchor);
     if (n && PAVED_PLACES.has(p.id)) paved.add(key(n.x, n.z));
   }
-  const junctions = new Map((map.roads?.nodes ?? []).map((n) => [key(n.x + BLOCK / 2, n.z + BLOCK / 2), n]));
-  let k = 0;
-  for (const [id, j] of junctions) {
+  for (const id of cityBlocks(map)) {
     if (paved.has(id)) continue;
-    const cx = j.x + BLOCK / 2;
-    const cz = j.z + BLOCK / 2;
-    // a block needs a street on all four corners: the outermost junctions start no block
-    if (!junctions.has(key(cx + BLOCK, cz)) || !junctions.has(key(cx, cz + BLOCK))) continue;
+    const [cx, cz] = id.split(",").map((v) => Number(v) * BLOCK);
+    let k = (cx * 31 + cz) * 1000;
     const near = <T extends { x: number; z: number }>(items: T[]) => items.filter((i) => key(i.x, i.z) === id);
     const buildings = near(layout.buildings);
     const features = near(map.features ?? []);
@@ -69,18 +64,19 @@ export interface WildTree {
 
 const SPACING_M = 11;
 
-/** Trees in the countryside around a city `sizeM` wide, out to `reachM` from its centre. */
-export function woodland(frame: DistrictFrame, sizeM: number, reachM: number): WildTree[] {
+/** Trees in the countryside around the city's `blocks`, out to `reachM` from its centre. */
+export function woodland(frame: DistrictFrame, blocks: ReadonlySet<string>, reachM: number): WildTree[] {
   const out: WildTree[] = [];
   const n = Math.ceil(reachM / SPACING_M);
-  const clear = sizeM / 2 + 6;
+  const margin = ROAD_W / 2 + SIDEWALK_W + 3; // streets run along the outside of the blocks too
+  const inCity = (x: number, z: number) => [-margin, 0, margin].some((dx) => [-margin, 0, margin].some((dz) => blocks.has(key(x + dx, z + dz))));
   for (let i = -n; i <= n; i++) {
     for (let j = -n; j <= n; j++) {
       const seed = (i + 500) * 1009 + (j + 500);
       const x = (i + seeded(seed) - 0.5) * SPACING_M;
       const z = (j + seeded(seed + 0.3) - 0.5) * SPACING_M;
       const d = Math.hypot(x, z);
-      if (d > reachM || Math.max(Math.abs(x), Math.abs(z)) < clear) continue;
+      if (d > reachM || inCity(x, z)) continue;
       const dir = localToWorld(frame, x, 0, z).normalize();
       const wood = forestAt(dir);
       if (seeded(seed + 0.7) > 0.03 + wood * 0.85) continue; // dense woods, a few lone trees between

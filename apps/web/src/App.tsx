@@ -50,6 +50,7 @@ function AgentCard() {
   const setSelected = useWorld((s) => s.setSelected);
   if (!selected || !agent) return null;
   const atHome = !!agent.home && agent.place === agent.home;
+  const owned = map?.places.filter((p) => p.owner === agent.name).map((p) => p.name) ?? [];
   const place = atHome ? "At home" : agent.place ? placeName(map, agent.place) : undefined;
   const look = appearanceFor(agent.id, agent.role);
   return (
@@ -78,6 +79,12 @@ function AgentCard() {
           <>
             <dt>Money</dt>
             <dd>🪙 {agent.money}</dd>
+          </>
+        )}
+        {owned.length > 0 && (
+          <>
+            <dt>Owns</dt>
+            <dd>{owned.join(", ")}</dd>
           </>
         )}
         {agent.home && !atHome && (

@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CityMap } from "../../store/world";
-import { BLOCK, seeded, type Layout } from "../scene/layout";
+import { blockKey, cityBlocks, seeded, type Layout } from "../scene/layout";
 import { bladeMaterial } from "./nature";
 import { planetCam } from "./PlanetCamera";
 import { grassTufts, woodland, type Tuft, type WildTree } from "./scatter";
@@ -60,7 +60,7 @@ export function Lawns({ map, layout }: { map: CityMap; layout: Layout }) {
   const patches = useMemo(() => {
     const out = new Map<string, Tuft[]>();
     for (const t of grassTufts(map, layout, TUFTS_PER_M2)) {
-      const key = `${Math.round(t.x / BLOCK)},${Math.round(t.z / BLOCK)}`;
+      const key = blockKey(t.x, t.z);
       const list = out.get(key);
       if (list) list.push(t);
       else out.set(key, [t]);
@@ -126,14 +126,14 @@ function Stand({ trees, geometry, colours }: { trees: WildTree[]; geometry: THRE
 }
 
 /** The woods around a city; the trees make way as the city grows. */
-export function Woods({ frame, sizeM }: { frame: DistrictFrame; sizeM: number }) {
+export function Woods({ frame, map }: { frame: DistrictFrame; map: CityMap }) {
   const group = useRef<THREE.Group>(null);
   const geo = useMemo(() => ({ broadleaf: broadleaf(), pine: pine() }), []);
   const { leafy, pines } = useMemo(() => {
-    const all = woodland(frame, sizeM, WOODS_REACH_M);
+    const all = woodland(frame, cityBlocks(map), WOODS_REACH_M);
     const isPine = (t: WildTree) => seeded(t.seed + 0.8) < 0.35;
     return { leafy: all.filter((t) => !isPine(t)), pines: all.filter(isPine) };
-  }, [frame, sizeM]);
+  }, [frame, map]);
   useFrame(() => {
     if (group.current) group.current.visible = planetCam.alt < 2500;
   });

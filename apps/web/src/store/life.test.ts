@@ -61,6 +61,22 @@ describe("residents' daily life in the viewer", () => {
     expect(useWorld.getState().openJobs).toEqual({ "job:cafe": 0 });
   });
 
+  it("tells the story of a building, and follows how far it is", () => {
+    const s = useWorld.getState();
+    s.applyEvent(event(2, "build_started", { kind: "cafe", name: "Sam's Corner", place: "loc:plot_a" }));
+    expect(newest()).toBe("Sam is having Sam's Corner built");
+    s.applyNeeds({}, {}, undefined, { "site:plot_a": 0.4 });
+    expect(useWorld.getState().sites).toEqual({ "site:plot_a": 0.4 });
+    s.applyEvent(event(3, "built", { kind: "cafe", name: "Sam's Corner", place: "loc:plot_a" }));
+    expect(newest()).toBe("Sam's Corner is finished!");
+    s.applyEvent(event(4, "build_started", { kind: "street", name: "New street", place: "loc:plot_7_3" }));
+    expect(newest()).toBe("Sam is having a new street built: the city is growing");
+    s.applyEvent(event(5, "built", { kind: "street", name: "Empty Plot D", place: "loc:plot_7_3" }));
+    expect(newest()).toBe("A new street has opened, with room to build at Empty Plot D");
+    s.applyEvent(event(6, "money", { amount: 7, reason: "sale", place: "loc:plot_a" }));
+    expect(newest()).toMatch(/^Sam's place .* took in 7 coins$/);
+  });
+
   it("reports patrol stops, and going home by name", () => {
     useWorld.getState().applyEvent(event(2, "patrolled", { place: "loc:cafe", next: "home:1" }));
     expect(newest()).toBe("Sam checked on Café");

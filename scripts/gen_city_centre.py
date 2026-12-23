@@ -518,7 +518,16 @@ for pid, name, bx, bz in (
 ):
     node(f"node:{pid}", bx * PITCH, bz * PITCH + 11, gate(bx, bz, "s", 0.0))
     place(pid, name, "An empty plot of land, ready for something new.", f"node:{pid}", False)
-    features.append({"kind": "plot", "x": bx * PITCH, "z": bz * PITCH, "w": 20, "d": 20})
+    features.append(
+        {
+            "kind": "plot",
+            "x": bx * PITCH,
+            "z": bz * PITCH,
+            "w": 20,
+            "d": 20,
+            "place": f"loc:{pid}",
+        }
+    )
 
 # Cars parked beside a few buildings (moving traffic is simulated by the viewer)
 for x, z in ((-7, PITCH - 11), (7, PITCH - 11)):
@@ -601,6 +610,11 @@ city = {
     "buildings": buildings,
     "objects": objects,
     "features": features,
+    # how the city grows: see server/agentworld_server/world/growth.py
+    "blocks": [[bx + 3, bz + 3] for bx in BLOCKS for bz in BLOCKS],
+    "plot_count": 3,
+    "expand_at": "loc:townhall",
+    "sites": [],
     "zones": zones,
     "roads": {
         "width": ROAD_W,

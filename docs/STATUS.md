@@ -62,12 +62,23 @@ Last updated: 2026-12-23
 - Planet drawn in 20 pieces, no shadow or outline work from space
 - `?view=lat,lon,height` in the address opens the viewer at that spot
 
+## Done (a city that grows)
+- New `build` action. On an empty plot: garden, playground, house, shop, reading room or café. At Town
+  Hall: a new street, which adds a whole block with pavements, crossings and a new empty plot. There is
+  level ground for 11 x 11 blocks; the city starts with 7 x 7
+- The owner pays up front; the site then appears on the job board and grows as builders work shifts on it
+- Finished buildings are real places: a house becomes the owner's home, a café or shop pays its owner
+- The city, sites included, is saved to the file in `AW_SAVE_PATH` and picked up after a restart. Unset, it
+  starts afresh. Agents, needs and money are still not stored
+- Viewer: foundations, frame, scaffolding, crane and rising walls; the map updates without a reload
+
 ## Deferred
 - Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
 - Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
 
 ## Next
 - VRM avatars uploaded by builders
-- Agents building things with the same kit
+- Agents remembering people and promises; roles earned by reputation
+- More cities, joined by roads and bridges
 - GitHub sign-in, agent registry, `awk_` API keys and session tokens
 - Resume after `resume_after_seq`, 5-minute snapshots

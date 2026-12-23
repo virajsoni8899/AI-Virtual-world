@@ -63,7 +63,7 @@ export interface CityMap {
   size_m: number;
   nodes: { id: string; x: number; z: number }[];
   edges: [string, string][];
-  places: { id: string; name: string; description: string; anchor: string; indoor: boolean }[];
+  places: { id: string; name: string; description: string; anchor: string; indoor: boolean; owner?: string }[];
   /** Homes of residents: not public places, so they get no label on the map. */
   homes?: { id: string; name: string; anchor: string }[];
   jobs?: { id: string; title: string; place: string; pay: number; shift_s: number; slots: number }[];
@@ -74,6 +74,25 @@ export interface CityMap {
   /** Scenery with a position: fountain, pond, field, plot, parked cars. */
   features?: { kind: string; x: number; z: number; scale?: number; w?: number; d?: number }[];
   zones?: { name: string; x: number; z: number }[];
+  /** Grid cells that belong to the city; the rest is countryside. */
+  blocks?: [number, number][];
+  sites?: Site[];
+}
+
+/** Something agents are building right now. */
+export interface Site {
+  id: string;
+  kind: string;
+  place: string;
+  name: string;
+  owner: string;
+  work_s: number;
+  done_s: number;
+  x: number;
+  z: number;
+  w?: number;
+  d?: number;
+  h?: number;
 }
 
 export interface RoadMap {
@@ -129,6 +148,8 @@ interface WorldState {
   agents: Record<string, AgentView>;
   feed: FeedItem[];
   openJobs: Record<string, number>;
+  /** How far along each building site is, 0..1. */
+  sites: Record<string, number>;
   selected: string | null;
   yawIndex: number; // 2.5D view: 0..3 (45°, 135°, 225°, 315°)
   quality: Tier | "auto";
@@ -140,7 +161,12 @@ interface WorldState {
   setConnected: (connected: boolean) => void;
   applySnapshot: (s: WireSnapshot, nowMs?: number) => void;
   applyEvent: (e: WireEvent, nowMs?: number) => void;
-  applyNeeds: (needs: Record<string, Needs>, money?: Record<string, number>, jobs?: Record<string, number>) => void;
+  applyNeeds: (
+    needs: Record<string, Needs>,
+    money?: Record<string, number>,
+    jobs?: Record<string, number>,
+    sites?: Record<string, number>,
+  ) => void;
 }
 
 const FEED_MAX = 30;
@@ -203,7 +229,16 @@ function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap 
     case "activity_ended":
       return e.data.reason === "done" ? `${who} finished ${ACTIVITY_OF[String(e.data.verb)] ?? "that"}` : null;
     case "money":
-      return e.data.reason === "work" ? `${who} earned ${e.data.amount} coins at ${placeName(map, e.data.place)}` : null;
+      if (e.data.reason === "work") return `${who} earned ${e.data.amount} coins at ${placeName(map, e.data.place)}`;
+      return e.data.reason === "sale" ? `${who}'s place ${placeName(map, e.data.place)} took in ${e.data.amount} coins` : null;
+    case "build_started":
+      return e.data.kind === "street"
+        ? `${who} is having a new street built: the city is growing`
+        : `${who} is having ${e.data.name} built`;
+    case "built":
+      return e.data.kind === "street"
+        ? `A new street has opened, with room to build at ${e.data.name}`
+        : `${e.data.name} is finished!`;
     case "patrolled":
       return `${who} checked on ${placeName(map, e.data.place)}`;
     default:
@@ -220,12 +255,13 @@ export const useWorld = create<WorldState>((set, get) => ({
   agents: {},
   feed: [],
   openJobs: {},
+  sites: {},
   selected: null,
   yawIndex: 0,
   quality: "auto",
 
   reset: () =>
-    set({ map: null, connected: false, seq: 0, agents: {}, feed: [], openJobs: {}, selected: null, yawIndex: 0, quality: "auto" }),
+    set({ map: null, connected: false, seq: 0, agents: {}, feed: [], openJobs: {}, sites: {}, selected: null, yawIndex: 0, quality: "auto" }),
   rotate: (dir) => set((s) => ({ yawIndex: (s.yawIndex + dir + 4) % 4 })),
   setQuality: (quality) => set({ quality }),
   setSelected: (selected) => set({ selected }),
@@ -353,7 +389,7 @@ export const useWorld = create<WorldState>((set, get) => ({
     set({ seq: e.seq, agents, feed });
   },
 
-  applyNeeds: (needs, money = {}, jobs) => {
+  applyNeeds: (needs, money = {}, jobs, sites) => {
     const agents = { ...get().agents };
     for (const [id, n] of Object.entries(needs)) {
       if (agents[id]) agents[id] = { ...agents[id], needs: n };
@@ -361,6 +397,6 @@ export const useWorld = create<WorldState>((set, get) => ({
     for (const [id, m] of Object.entries(money)) {
       if (agents[id]) agents[id] = { ...agents[id], money: m };
     }
-    set(jobs ? { agents, openJobs: jobs } : { agents });
+    set({ agents, ...(jobs && { openJobs: jobs }), ...(sites && { sites }) });
   },
 }));

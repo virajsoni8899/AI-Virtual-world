@@ -13,11 +13,20 @@ function spectateUrl(): string {
   return `${proto}//${location.host}/v1/spectate`;
 }
 
+const MAP_CHANGES = new Set(["build_started", "built"]);
+
+function refreshMap(): void {
+  loadMap()
+    .then((m) => useWorld.getState().setMap(m))
+    .catch((e: unknown) => console.warn("could not refresh the map", e));
+}
+
 /** Connect to the spectator stream; reconnects with backoff (1 s -> 10 s). Returns a stop function. */
 export function connectSpectator(url: string = spectateUrl()): () => void {
   let ws: WebSocket | null = null;
   let delay = 1000;
   let stopped = false;
+  let connectedBefore = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const open = () => {
@@ -28,12 +37,16 @@ export function connectSpectator(url: string = spectateUrl()): () => void {
       if (msg.type === "snapshot") {
         store.applySnapshot(msg as WireSnapshot);
         store.setConnected(true);
+        if (connectedBefore) refreshMap(); // the city may have grown while we were away
+        connectedBefore = true;
         delay = 1000;
       } else if (msg.type === "event") {
-        store.applyEvent(msg as WireEvent);
+        const e = msg as WireEvent;
+        store.applyEvent(e);
+        if (MAP_CHANGES.has(e.event)) refreshMap();
       } else if (msg.type === "needs") {
-        const m = msg as unknown as { agents: Record<string, Needs>; money?: Record<string, number>; jobs?: Record<string, number> };
-        store.applyNeeds(m.agents, m.money, m.jobs);
+        const m = msg as unknown as { agents: Record<string, Needs>; money?: Record<string, number>; jobs?: Record<string, number>; sites?: Record<string, number> };
+        store.applyNeeds(m.agents, m.money, m.jobs, m.sites);
       }
     };
     ws.onclose = () => {

@@ -27,7 +27,7 @@ export interface Ack {
 
 // act.json
 export interface Act {
-  action: "move" | "stop" | "look" | "inspect" | "say" | "emote" | "interact" | "wait";
+  action: "move" | "stop" | "look" | "inspect" | "say" | "emote" | "interact" | "build" | "wait";
   /**
    * Client-generated ULID
    */
@@ -76,6 +76,7 @@ export interface ClientInfo {
 
 // observation.json
 export interface Observation {
+  building?: BuildingView;
   capabilities: Capabilities;
   jobs?: JobView[];
   location?: PlaceView | null;
@@ -87,6 +88,17 @@ export interface Observation {
   seq: number;
   type?: "observation";
   v?: "0.1";
+}
+/**
+ * What you could have built, and where.
+ */
+export interface BuildingView {
+  costs?: {
+    [k: string]: number;
+  };
+  plots?: string[];
+  street_at?: string | null;
+  yours?: string | null;
 }
 export interface Capabilities {
   actions: string[];

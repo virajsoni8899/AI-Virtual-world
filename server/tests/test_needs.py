@@ -8,8 +8,9 @@ from tiny_city import REPO_CITY, TINY_CITY
 
 import awp
 from agentworld_server.world.city import City, CityError, load_city, parse_city
+from agentworld_server.world.growth import KINDS
 from agentworld_server.world.needs import VERBS
-from agentworld_server.world.sim import Intent, TickResult, World, WorldEvent
+from agentworld_server.world.sim import NAME_MAX_CHARS, Intent, TickResult, World, WorldEvent
 
 A = "agt_A"
 B = "agt_B"
@@ -189,6 +190,8 @@ def test_viewer_snapshot_has_needs_role_and_activity(city: City) -> None:
 
 def test_protocol_and_world_agree_on_verbs() -> None:
     assert set(awp.VERBS) == {*VERBS, "work"}
+    assert awp.BUILD_KINDS == tuple(KINDS)
+    assert awp.BUILD_NAME_MAX_CHARS == NAME_MAX_CHARS
 
 
 def test_bad_verbs_homes_and_roles_are_refused() -> None:

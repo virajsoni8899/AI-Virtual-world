@@ -17,6 +17,7 @@ class Place:
     indoor: bool
     verbs: tuple[str, ...] = ()  # what you can do there
     price: int = 0  # what a meal costs there
+    owner: str | None = None  # name of the agent who had it built
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,13 +13,14 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from awp import EMOTE_KINDS, SAY_MAX_CHARS, VERBS, JobView, Observation
+from awp import BUILD_NAME_MAX_CHARS, EMOTE_KINDS, SAY_MAX_CHARS, VERBS, JobView, Observation
 
 THINK_EVERY_S = 15.0
 HEARING_RADIUS_M = 15.0  # the world: outdoors, speech carries 15 m
 GATHERING_PLACE = "loc:plaza"
 WORTH_IT_BELOW = 75  # offer an activity once the need it fills has dropped this far
 CRITICAL_BELOW = 15  # food or energy this low cannot wait any longer
+BUILD = "build_"  # do=build_cafe has a café built
 BREAK_BELOW = 30  # food or energy this low comes before duty
 
 NEED_OF = {"eat": "food", "sleep": "energy", "play": "fun", "read": "fun", "relax": "fun"}
@@ -67,7 +68,29 @@ def _open_jobs(obs: Observation) -> list[JobView]:
     """Jobs with an opening that we can walk to, the best pay for our time first."""
     walk = {p.id: p.eta_s for p in obs.places}
     jobs = [j for j in obs.jobs if j.open > 0 and j.place in walk]
-    return sorted(jobs, key=lambda j: (-j.pay / (j.shift_s + walk[j.place]), j.id))
+    mine = obs.building.yours  # our own building comes first
+    return sorted(jobs, key=lambda j: (j.place != mine, -j.pay / (j.shift_s + walk[j.place]), j.id))
+
+
+def _building_spot(kind: str, obs: Observation) -> str | None:
+    """Where to go to have this built, if we can walk there."""
+    b = obs.building
+    spots = [b.street_at] if kind == "street" else b.plots
+    walk = {p.id: p.eta_s for p in obs.places}
+    near = sorted((walk[s], s) for s in spots if s in walk)
+    return near[0][1] if near else None
+
+
+def _builds(obs: Observation) -> list[str]:
+    """What we could have built now and still afford a meal."""
+    if obs.building.yours:
+        return []
+    purse = obs.self_.money - _meal_price(obs)
+    return [
+        BUILD + kind
+        for kind, cost in obs.building.costs.items()
+        if cost <= purse and _building_spot(kind, obs)
+    ]
 
 
 def options(obs: Observation) -> list[str]:
@@ -87,8 +110,8 @@ def options(obs: Observation) -> list[str]:
             return verbs  # too hungry or tired to work: take a break first
         return ["patrol", *verbs]
     if _open_jobs(obs) and needs.get("energy", 100) >= BREAK_BELOW:
-        return ["work", *verbs] if _short_of_money(obs) else [*verbs, "work"]
-    return verbs
+        verbs = ["work", *verbs] if _short_of_money(obs) else [*verbs, "work"]
+    return [*verbs, *_builds(obs)]
 
 
 def decision_schema(obs: Observation) -> dict[str, Any]:
@@ -102,6 +125,11 @@ def decision_schema(obs: Observation) -> dict[str, Any]:
     starving = obs.self_.needs.get("food", 100) < CRITICAL_BELOW
     if not cannot_wait and starving and "eat" not in choices and "work" in choices:
         cannot_wait = ["work"]  # no money for food: earn it
+    if not cannot_wait and any(c.startswith(BUILD) for c in choices):
+        schema["properties"]["name_it"] = {
+            "type": "string",
+            "description": "if you build: a short name for it, otherwise empty",
+        }
     schema["properties"]["do"]["enum"] = cannot_wait or [*choices, "move", "emote", "wait"]
     return schema
 
@@ -127,9 +155,11 @@ Each turn you get what you can currently see and hear. You can:
 Put the id of the person you talk to in "say_to" and the seq of the line you answer in "reply_to".
 - Act: choose "do". "eat", "sleep", "play", "read" and "relax" take you to the nearest place for \
 it and do it. "work" takes you to a job from "jobs" (put its place in "go_to" to pick one) and \
-earns coins; meals cost coins. "patrol" walks to the next stop of your round. \
-"move" walks to "go_to" (a place, object or agent id). \
-"emote": wave, nod, laugh, cheer, shrug, sit (next to a bench), stand. "wait".
+earns coins; meals cost coins. "build_cafe", "build_house" and so on have something new built \
+that is yours (name it in "name_it"), and "build_street" makes the city bigger. These cost the \
+coins in "building_costs": save up by working, then help build it. \
+"patrol" walks to the next stop of your round. "move" walks to "go_to" (a place, object or agent \
+id). "emote": wave, nod, laugh, cheer, shrug, sit (next to a bench), stand. "wait".
 
 You have a life: "feeling" says how you are. When you are hungry, tired or bored, do something \
 about it, and feel free to tell people or invite them along. When you are lonely, talk to people. \
@@ -148,7 +178,7 @@ class Decision:
     action: str
     params: dict[str, Any] = field(default_factory=dict)
     reason: str = ""
-    then: str | None = None  # what to do on arrival (the reason for this walk)
+    then: str | Decision | None = None  # what to do on arrival (the reason for this walk)
     follow: Decision | None = None  # done right after speaking
 
 
@@ -156,6 +186,7 @@ WAIT = Decision("wait")
 
 
 def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[dict[str, str]]:
+    b = obs.building
     situation = {
         "you": {
             "id": obs.self_.id,
@@ -165,6 +196,7 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
             "feeling": feeling(obs.self_.needs)
             + (", short of money" if _short_of_money(obs) else ""),
             "coins": obs.self_.money,
+            **({"being_built_for_you_at": b.yours} if b.yours else {}),
             **({"your_duty": obs.self_.duty.text} if obs.self_.duty else {}),
         },
         "can_hear_you": [a.id for a in obs.nearby_agents if a.distance_m <= HEARING_RADIUS_M],
@@ -197,6 +229,7 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
             {"at": j.place, "job": j.title, "pays": j.pay, "takes_s": j.shift_s}
             for j in _open_jobs(obs)
         ],
+        **({"building_costs": b.costs} if b.costs and not b.yours else {}),
         "heard_recently": [
             {
                 "seq": s.seq,
@@ -230,6 +263,7 @@ SCHEMA_WORDS = {
     "go_to",
     "emote",
     "action",
+    "name_it",
 }
 _SAID_BEFORE = re.compile(r"""'text': (['"])(.*?)\1""")
 
@@ -250,7 +284,18 @@ def _junk(text: str) -> bool:
     )
 
 
-def _pursue(choice: str, obs: Observation, reason: str, go_to: object = None) -> Decision | None:
+def _name_for(text: object) -> dict[str, str]:
+    """A name the world will take, or nothing: then the world names it after its owner."""
+    if not isinstance(text, str) or _junk(text):
+        return {}
+    name = " ".join(text.split()).strip("\"' ")
+    ok = name.isprintable() and len(name) <= BUILD_NAME_MAX_CHARS and "." not in name
+    return {"name": name} if ok else {}
+
+
+def _pursue(
+    choice: str, obs: Observation, reason: str, go_to: object = None, name: object = None
+) -> Decision | None:
     """Carry out a needs-or-duty choice: here if this place offers it, else walk to the nearest."""
     if choice not in options(obs):
         return None
@@ -262,6 +307,14 @@ def _pursue(choice: str, obs: Observation, reason: str, go_to: object = None) ->
         if wanted.place == obs.self_.location:
             return Decision("interact", {"verb": "work"}, reason)
         return Decision("move", {"to": wanted.place}, reason, then="work")
+    if choice.startswith(BUILD):
+        kind = choice.removeprefix(BUILD)
+        spot = _building_spot(kind, obs)
+        params = {"kind": kind, **(_name_for(name) if kind != "street" else {})}
+        build = Decision("build", params, reason)
+        return (
+            build if spot == obs.self_.location else Decision("move", {"to": spot}, reason, build)
+        )
     if obs.location and choice in obs.location.verbs:
         return Decision("interact", {"verb": choice}, reason)
     there = [p for p in obs.places if choice in p.verbs]
@@ -284,7 +337,7 @@ def parse_decision(raw: str, obs: Observation, memory: list[str] | None = None) 
         return WAIT
     if "say" in data or "do" in data:  # speech-first format -> the classic one below
         reason = str(data.get("thought") or "")[:200]
-        pursuit = _pursue(str(data.get("do")), obs, reason, data.get("go_to"))
+        pursuit = _pursue(str(data.get("do")), obs, reason, data.get("go_to"), data.get("name_it"))
         if pursuit:
             spoken = _parse_action({**data, "do": "wait"}, obs, memory)
             # with nobody in earshot speech turns into a walk; the pursuit is the better walk

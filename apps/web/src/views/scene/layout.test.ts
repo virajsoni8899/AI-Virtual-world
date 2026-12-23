@@ -58,4 +58,12 @@ describe("buildLayout", () => {
     const bare = buildLayout({ ...map, roads: undefined });
     expect(bare.roads).toHaveLength(0);
   });
+
+  it("leaves the trees where they are when a block is added", () => {
+    const smaller = { ...map, blocks: map.blocks!.filter(([i, j]) => !(i === 6 && j === 6)) };
+    const now = new Set(layout.trees.map((t) => `${t.x},${t.z},${t.seed}`));
+    const before = buildLayout(smaller).trees;
+    expect(before.length).toBeLessThan(layout.trees.length);
+    for (const t of before) expect(now.has(`${t.x},${t.z},${t.seed}`)).toBe(true);
+  });
 });

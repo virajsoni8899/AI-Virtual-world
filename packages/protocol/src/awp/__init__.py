@@ -1,9 +1,12 @@
 """Agent World Protocol (AWP) v0.1 models — the source of truth for the wire format."""
 
 from .actions import (
+    BUILD_KINDS,
+    BUILD_NAME_MAX_CHARS,
     EMOTE_KINDS,
     SAY_MAX_CHARS,
     VERBS,
+    BuildParams,
     EmoteKind,
     EmoteParams,
     InteractParams,
@@ -18,6 +21,7 @@ from .messages import (
     Ack,
     Act,
     AgentRef,
+    BuildingView,
     Bye,
     Capabilities,
     ClientInfo,
@@ -46,6 +50,10 @@ from .messages import (
 )
 
 __all__ = [
+    "BUILD_KINDS",
+    "BUILD_NAME_MAX_CHARS",
+    "BuildParams",
+    "BuildingView",
     "EMOTE_KINDS",
     "SAY_MAX_CHARS",
     "VERBS",

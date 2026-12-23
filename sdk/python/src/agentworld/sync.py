@@ -67,6 +67,9 @@ class SyncAgent:
     def interact(self, verb: str) -> Ack:
         return self._run(self._agent.interact(verb))
 
+    def build(self, kind: str, name: str | None = None, side: str | None = None) -> Ack:
+        return self._run(self._agent.build(kind, name, side))
+
     def look(self) -> Ack:
         return self._run(self._agent.look())
 

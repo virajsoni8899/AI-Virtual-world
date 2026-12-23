@@ -32,7 +32,7 @@ from agentworld import Agent
 from awp import Event, Observation
 
 log = logging.getLogger("llm_agent")
-INTERESTING = {"said", "agent_joined", "arrived", "emoted", "activity_ended"}
+INTERESTING = {"said", "agent_joined", "arrived", "emoted", "activity_ended", "built"}
 AT_REST = {"idle", "sitting"}
 
 
@@ -54,7 +54,9 @@ async def run_agent(
     last_think = float("-inf")
     poked = True  # think once on arrival
     state = "idle"
-    plan: tuple[str, str] | None = None  # (place, what to do there), chosen before walking
+    plan: tuple[str, str | Decision] | None = (
+        None  # (place, what to do there), chosen before walking
+    )
     started = time.monotonic()
 
     async def next_message(within_s: float) -> object | None:
@@ -93,8 +95,10 @@ async def run_agent(
             elif isinstance(msg, Observation):  # pushed when we arrive, finish or are spoken to
                 state = msg.self_.state
                 if state in AT_REST and plan and msg.self_.location == plan[0]:
-                    verb, plan = plan[1], None
-                    await perform(Decision("interact", {"verb": verb}, "what I came here for"))
+                    then, plan = plan[1], None
+                    if isinstance(then, str):
+                        then = Decision("interact", {"verb": then}, "what I came here for")
+                    await perform(then)
                     continue
                 if state in AT_REST and should_think(prev, msg, time.monotonic() - last_think):
                     poked = True

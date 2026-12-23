@@ -36,9 +36,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         store = _make_store(settings)
-        world = World(load_city(settings.city_path), next_seq=await store.load_max_seq() + 1)
+        saved = settings.save_path
+        city_path = saved if saved is not None and saved.exists() else settings.city_path
+        world = World(load_city(city_path), next_seq=await store.load_max_seq() + 1)
         world.seen_action_ids = await store.load_seen_actions()
-        hub = Hub(world, store, tick_s=1.0 / settings.tick_hz, roles=settings.roles)
+        hub = Hub(
+            world, store, tick_s=1.0 / settings.tick_hz, roles=settings.roles, save_path=saved
+        )
         app.state.settings, app.state.store, app.state.world = settings, store, world
         app.state.hub = hub
         task = asyncio.create_task(hub.run())

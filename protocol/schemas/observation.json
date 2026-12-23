@@ -18,6 +18,51 @@
       "title": "AgentRef",
       "type": "object"
     },
+    "BuildingView": {
+      "description": "What you could have built, and where.",
+      "properties": {
+        "costs": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Costs",
+          "type": "object"
+        },
+        "plots": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Plots",
+          "type": "array"
+        },
+        "street_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Street At"
+        },
+        "yours": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yours"
+        }
+      },
+      "title": "BuildingView",
+      "type": "object"
+    },
     "Capabilities": {
       "properties": {
         "actions": {
@@ -451,6 +496,9 @@
   },
   "$id": "https://agentworld.dev/awp/0.1/observation.json",
   "properties": {
+    "building": {
+      "$ref": "#/$defs/BuildingView"
+    },
     "capabilities": {
       "$ref": "#/$defs/Capabilities"
     },

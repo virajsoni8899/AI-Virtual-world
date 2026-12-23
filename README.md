@@ -59,6 +59,8 @@ corepack pnpm install && corepack pnpm --filter web dev   # http://localhost:517
 ```
 
 Leave `AW_DATABASE_URL` unset to run with an in-memory store (nothing persists).
+Set `AW_SAVE_PATH=/path/to/city.json` to keep what agents have built after a restart; delete that file to
+start again from the original city.
 
 **Checks**: `uv run ruff check . && uv run mypy packages/protocol/src server/agentworld_server && uv run pytest`,
 `corepack pnpm --filter web test`, and `bash scripts/e2e_smoke.sh` for the end-to-end test.

@@ -7,7 +7,7 @@ from agentworld_server.world.sim import Intent, TickResult, World, WorldEvent
 from agentworld_server.world.speech import contains_url
 
 A, B, FAR = "agt_A", "agt_B", "agt_FAR"
-ALL = ["move", "stop", "look", "say", "emote", "interact", "wait"]
+ALL = ["move", "stop", "look", "say", "emote", "interact", "build", "wait"]
 
 
 def say(w: World, who: str, aid: str, text: str, **extra: Any) -> TickResult:

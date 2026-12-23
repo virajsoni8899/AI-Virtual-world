@@ -16,6 +16,7 @@ import { AnimeCrowd } from "./crowd/AnimeCrowd";
 import { Ground } from "./Ground";
 import { KitCity } from "./kit/KitCity";
 import { fadeTarget, labelLevel, visibleTags, type LabelLevel } from "./labels";
+import { Sites } from "./Sites";
 import { TagLayer, TagProjector } from "./Overlays";
 import { QualityController, TIERS, type Tier } from "./quality";
 import { outlineMaterial, toonMaterial } from "./toon";
@@ -220,11 +221,12 @@ export function AnimeCity() {
         <hemisphereLight args={["#ffffff", "#f3ecdc", 1.85]} />
         <Sun frame={frame} shadows={settings.shadows} shadowMap={settings.shadowMap} />
         <Planet />
-        <Woods frame={frame} sizeM={map.size_m ?? 300} />
+        <Woods frame={frame} map={map} />
         <group position={frame.origin} quaternion={frame.quaternion}>
           <Ground map={map} layout={layout} />
           {tier !== "low" && <Lawns map={map} layout={layout} />}
           <KitCity map={map} layout={layout} tier={settings} hidden={hidden} />
+          <Sites map={map} />
           {fade && <GhostBuilding id={fade} />}
           {map.roads && <Cars roads={map.roads} outlines={settings.outlinesSmall} shadows={settings.shadows} />}
           <AnimeCrowd outlines={settings.outlines} />

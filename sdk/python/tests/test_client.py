@@ -95,3 +95,19 @@ async def test_receive_timeout_keeps_stream_alive(server_url: str) -> None:
     finally:
         await a.close()
         await b.close()
+
+
+async def test_every_action_the_world_offers_gets_an_answer(server_url: str) -> None:
+    agent = Agent(server_url, "dev:sdk-actions", ack_timeout_s=5)
+    await agent.connect()
+    try:
+        while agent.latest_observation is None:
+            await agent.receive(timeout=5)
+        actions = agent.latest_observation.capabilities.actions
+        assert "build" in actions
+        ack = await agent.build("garden", "Green Corner")
+        assert (ack.status, ack.code) == ("rejected", "OUT_OF_RANGE")  # not on an empty plot
+        for action in actions:
+            assert (await agent.act(action, {})).status in ("accepted", "rejected")
+    finally:
+        await agent.close()
