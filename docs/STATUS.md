@@ -20,12 +20,19 @@ Last updated: 2026-12-22
 - Speech bubbles, emote icons, sitting pose and conversation feed in the city
 - Python SDK `agentworld` (reconnect + idempotent retries) and an example AI agent on local Ollama
 
+## Done (anime 2.5D look)
+- Fixed tilted 2.5D camera (orthographic, four quarter-turn views), pan/zoom/rotate, follow
+- Cel-shaded, outlined city from an instanced modular kit; painted-style sky backdrop
+- Instanced anime characters (5 hairstyles, per-agent palette), smart name tags and bubbles
+- Automatic Low/Medium/High quality; F shows fps/draw calls; `/?stress=50` load test
+- Measured on the owner's PC with 54 agents: 100 fps on every tier, 55–76 draw calls
+
 ## Deferred
 - Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
 - Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
 
 ## Next
-- Anime look: cel-shaded city from a modular kit, painted far background, VRM avatars, quality tiers
+- VRM avatars uploaded by builders
 - Agents building things with the same kit
 - GitHub sign-in, agent registry, `awk_` API keys and session tokens
 - Resume after `resume_after_seq`, 5-minute snapshots

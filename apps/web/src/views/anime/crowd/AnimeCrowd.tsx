@@ -12,7 +12,7 @@ import { DISPLAY_SCALE, PARTS, growCapacity, partTransforms, type HairStyle, typ
 const STRIDE = 3.2; // walk-cycle radians per metre
 
 function cap(r = 0.54): THREE.BufferGeometry {
-  return new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.56).toNonIndexed();
+  return new THREE.SphereGeometry(r, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.56).toNonIndexed();
 }
 function fringe(): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(0.86, 0.22, 0.2);
@@ -20,7 +20,7 @@ function fringe(): THREE.BufferGeometry {
   return g.toNonIndexed();
 }
 function blob(r: number, x: number, y: number, z: number): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(r, 12, 8);
+  const g = new THREE.SphereGeometry(r, 8, 5);
   g.translate(x, y, z);
   return g.toNonIndexed();
 }
@@ -39,7 +39,7 @@ function hairGeometry(style: HairStyle): THREE.BufferGeometry {
       return mergeGeometries([...base, blob(0.2, -0.56, 0.05, -0.1), blob(0.2, 0.56, 0.05, -0.1), blob(0.15, -0.6, -0.3, -0.1), blob(0.15, 0.6, -0.3, -0.1)]);
     case "spiky": {
       const spikes = [-0.3, 0, 0.3].map((x) => {
-        const c = new THREE.ConeGeometry(0.16, 0.36, 6);
+        const c = new THREE.ConeGeometry(0.16, 0.36, 5);
         c.rotateX(-0.5);
         c.translate(x, 0.55, -0.05);
         return c.toNonIndexed();
@@ -62,11 +62,11 @@ function eyesGeometry(): THREE.BufferGeometry {
     return g;
   };
   for (const x of [-0.075, 0.075]) {
-    const iris = new THREE.SphereGeometry(1, 10, 8).toNonIndexed();
+    const iris = new THREE.SphereGeometry(1, 6, 4).toNonIndexed();
     iris.scale(0.045, 0.065, 0.02);
     iris.translate(x, 0, 0);
     parts.push(paint(iris, "#ffffff")); // tinted per agent by instance colour
-    const shine = new THREE.SphereGeometry(1, 6, 4).toNonIndexed();
+    const shine = new THREE.SphereGeometry(1, 4, 3).toNonIndexed();
     shine.scale(0.014, 0.016, 0.01);
     shine.translate(x + 0.014, 0.02, 0.018);
     parts.push(paint(shine, "#ffffff"));
@@ -75,18 +75,18 @@ function eyesGeometry(): THREE.BufferGeometry {
 }
 
 const geometries: Record<Part, THREE.BufferGeometry> = {
-  head: new THREE.SphereGeometry(0.5, 20, 14),
+  head: new THREE.SphereGeometry(0.5, 14, 9),
   eyes: eyesGeometry(),
-  torso: new THREE.CylinderGeometry(0.46, 0.5, 1, 12),
+  torso: new THREE.CylinderGeometry(0.46, 0.5, 1, 8),
   hips: new THREE.BoxGeometry(1, 1, 1),
-  upperArmL: new THREE.CylinderGeometry(0.5, 0.45, 1, 8),
-  upperArmR: new THREE.CylinderGeometry(0.5, 0.45, 1, 8),
-  lowerArmL: new THREE.CylinderGeometry(0.45, 0.5, 1, 8),
-  lowerArmR: new THREE.CylinderGeometry(0.45, 0.5, 1, 8),
-  thighL: new THREE.CylinderGeometry(0.5, 0.45, 1, 8),
-  thighR: new THREE.CylinderGeometry(0.5, 0.45, 1, 8),
-  shinL: new THREE.CylinderGeometry(0.45, 0.55, 1, 8),
-  shinR: new THREE.CylinderGeometry(0.45, 0.55, 1, 8),
+  upperArmL: new THREE.CylinderGeometry(0.5, 0.45, 1, 6),
+  upperArmR: new THREE.CylinderGeometry(0.5, 0.45, 1, 6),
+  lowerArmL: new THREE.CylinderGeometry(0.45, 0.5, 1, 6),
+  lowerArmR: new THREE.CylinderGeometry(0.45, 0.5, 1, 6),
+  thighL: new THREE.CylinderGeometry(0.5, 0.45, 1, 6),
+  thighR: new THREE.CylinderGeometry(0.5, 0.45, 1, 6),
+  shinL: new THREE.CylinderGeometry(0.45, 0.55, 1, 6),
+  shinR: new THREE.CylinderGeometry(0.45, 0.55, 1, 6),
   hairShort: hairGeometry("short"),
   hairLong: hairGeometry("long"),
   hairBun: hairGeometry("bun"),

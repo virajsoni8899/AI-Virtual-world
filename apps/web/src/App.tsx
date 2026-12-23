@@ -65,7 +65,21 @@ export function App() {
     loadMap()
       .then((m) => useWorld.getState().setMap(m))
       .catch((e: unknown) => setError(String(e)));
-    return connectSpectator();
+    const stop = connectSpectator();
+    const stress = Number(new URLSearchParams(location.search).get("stress") ?? 0);
+    let stopStress: (() => void) | undefined;
+    if (stress > 0) {
+      // wait for the first snapshot so the fake agents aren't wiped by it
+      const t = setTimeout(() => {
+        void import("./dev/stress").then((m) => (stopStress = m.startStress(Math.min(stress, 200))));
+      }, 1500);
+      return () => {
+        clearTimeout(t);
+        stopStress?.();
+        stop();
+      };
+    }
+    return stop;
   }, []);
 
   return (
