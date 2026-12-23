@@ -54,18 +54,30 @@ class Pos(_Model):
     z: float
 
 
+class Duty(_Model):
+    """What your role asks of you, and the next stop on your round."""
+
+    text: str
+    next: str
+
+
 class SelfView(_Model):
     id: str
     name: str
     location: str | None
     pos: Pos
     state: str
+    needs: dict[str, int] = Field(default_factory=dict)  # 0 (desperate) to 100 (full)
+    home: str | None = None
+    role: str | None = None
+    duty: Duty | None = None
 
 
 class PlaceView(_Model):
     id: str
     name: str
     description: Text
+    verbs: list[str] = Field(default_factory=list)  # what you can do here (interact)
 
 
 class NearbyAgent(_Model):
@@ -101,6 +113,7 @@ class PlaceEta(_Model):
     id: str
     name: str
     eta_s: int
+    verbs: list[str] = Field(default_factory=list)  # what you can do there
 
 
 class Capabilities(_Model):

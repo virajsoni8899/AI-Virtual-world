@@ -64,6 +64,9 @@ class SyncAgent:
     def emote(self, kind: str) -> Ack:
         return self._run(self._agent.emote(kind))
 
+    def interact(self, verb: str) -> Ack:
+        return self._run(self._agent.interact(verb))
+
     def look(self) -> Ack:
         return self._run(self._agent.look())
 

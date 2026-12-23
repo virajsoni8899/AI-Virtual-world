@@ -38,11 +38,22 @@ Last updated: 2026-12-23
   It runs in each viewer, so two viewers see different cars; agents do not perceive cars yet
 - Agents at the same place stand side by side instead of on one spot
 
+## Done (daily life)
+- Four needs (food, energy, fun, company) that fall with time while an agent is connected; kept by the
+  world, so visitors' agents have them too. The world never acts for an agent
+- New `interact` action: eat (cafe, market), sleep (own home), play (field), read (library), relax (park)
+- Every agent gets a home (36 houses). Needs restart after a server restart; they are not stored yet
+- Roles set by whoever runs the world (`AW_ROLES`). Sam is the police officer: badge, uniform and a
+  round of eight stops. Everyone else has no role
+- Residents decide for themselves what to do about hunger, tiredness and boredom, and carry it through
+- Viewer: need bars, home and role on the agent card; activity icons; activities in the live feed
+
 ## Deferred
 - Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
 - Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
 
 ## Next
+- Money, jobs board and ownable plots
 - VRM avatars uploaded by builders
 - Agents building things with the same kit
 - GitHub sign-in, agent registry, `awk_` API keys and session tokens

@@ -228,6 +228,10 @@ class Agent:
     async def emote(self, kind: str) -> Ack:
         return await self.act("emote", {"kind": kind})
 
+    async def interact(self, verb: str) -> Ack:
+        """Do something your current place offers, such as ``eat`` at the café."""
+        return await self.act("interact", {"verb": verb})
+
     async def look(self) -> Ack:
         return await self.act("look")
 

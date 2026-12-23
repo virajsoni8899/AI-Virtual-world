@@ -16,6 +16,9 @@ import { DISTRICTS, type District } from "../planet/terrain";
 
 const EMOTE_ICON: Record<string, string> = { wave: "👋", nod: "🙂", laugh: "😂", cheer: "🎉", shrug: "🤷" };
 
+const ACTIVITY_ICON: Record<string, string> = { eating: "🍽️", sleeping: "💤", playing: "⚽", reading: "📖", relaxing: "🌿" };
+const ROLE_ICON: Record<string, string> = { police: "👮" };
+
 /** DOM elements to position: key "agent:<id>" or "place:<id>". */
 const anchors = new Map<string, HTMLElement>();
 
@@ -56,7 +59,7 @@ function AgentTag({ agent, selected }: { agent: AgentView; selected: boolean }) 
         )}
         <div className={selected ? "nametag selected" : "nametag"}>
           <span className={agent.activity === "walking" ? "dot walking" : "dot"} />
-          {agent.name}
+          {agent.role && ROLE_ICON[agent.role]} {agent.name} {ACTIVITY_ICON[agent.activity]}
         </div>
       </div>
     </div>

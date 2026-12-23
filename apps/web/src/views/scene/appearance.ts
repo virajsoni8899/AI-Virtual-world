@@ -40,7 +40,12 @@ function pick<T>(list: readonly T[], seed: number, salt: number): T {
   return list[hash(`${seed}:${salt}`) % list.length];
 }
 
-export function appearanceFor(id: string): Appearance {
+/** What a role wears instead of everyday clothes. */
+const UNIFORM: Record<string, Pick<Appearance, "shirt" | "pants" | "shoes">> = {
+  police: { shirt: "#1f3f8f", pants: "#1f3f8f", shoes: "#111111" },
+};
+
+export function appearanceFor(id: string, role?: string): Appearance {
   const seed = hash(id);
   return {
     skin: pick(SKIN, seed, 1),
@@ -52,6 +57,7 @@ export function appearanceFor(id: string): Appearance {
     eyes: pick(EYES, seed, 9),
     height: 0.92 + (hash(`${seed}:7`) % 1000) / 1000 * 0.16,
     build: 0.92 + (hash(`${seed}:8`) % 1000) / 1000 * 0.16,
+    ...(role ? UNIFORM[role] : undefined),
   };
 }
 

@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .types import Building, Node, Place, WorldObject
+from .needs import HOME_VERBS, VERBS
+from .types import Building, Node, Place, Role, WorldObject
 
 DEFAULT_SIZE_M = 120.0
 
@@ -22,6 +23,8 @@ class City:
     buildings: list[Building]
     objects: dict[str, WorldObject]
     raw: dict[str, Any] = field(repr=False)
+    homes: tuple[str, ...] = ()  # ids of the places that are somebody's home
+    roles: dict[str, Role] = field(default_factory=dict)
 
 
 def _check_prefix(kind: str, ident: str, prefix: str) -> None:
@@ -88,13 +91,35 @@ def parse_city(raw: dict[str, Any]) -> City:
         for p in raw["places"]:
             _check_prefix("place", p["id"], "loc:")
             _unique("place", set(places), p["id"])
+            verbs = tuple(p.get("verbs", ()))
+            for v in verbs:
+                if v not in VERBS:
+                    raise CityError(f"{p['id']} offers unknown activity {v!r}")
             places[p["id"]] = Place(
                 p["id"],
                 p["name"],
                 p["description"],
                 need_node(p["anchor"], p["id"]),
                 bool(p.get("indoor", False)),
+                verbs,
             )
+
+        homes: list[str] = []
+        for h in raw.get("homes", []):
+            _check_prefix("home", h["id"], "home:")
+            _unique("home", set(places), h["id"])
+            anchor = need_node(h["anchor"], h["id"])
+            places[h["id"]] = Place(
+                h["id"], h["name"], "A home in the city.", anchor, True, HOME_VERBS
+            )
+            homes.append(h["id"])
+
+        roles: dict[str, Role] = {}
+        for role_id, r in raw.get("roles", {}).items():
+            beat = tuple(r["beat"])
+            if not beat or any(stop not in places for stop in beat):
+                raise CityError(f"role {role_id!r} needs a beat of existing places")
+            roles[role_id] = Role(r["title"], r["duty"], beat)
 
         buildings: list[Building] = []
         seen_b: set[str] = set()
@@ -130,7 +155,7 @@ def parse_city(raw: dict[str, Any]) -> City:
             raise
         raise CityError(f"malformed city.json: {e!r}") from e
 
-    return City(nodes, edges, places, buildings, objects, raw)
+    return City(nodes, edges, places, buildings, objects, raw, tuple(homes), roles)
 
 
 def load_city(path: Path) -> City:

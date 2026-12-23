@@ -1,9 +1,11 @@
 import asyncio
 import json
 
+from tiny_city import REPO_CITY
+
 from agentworld_server.gateway.hub import Hub
 from agentworld_server.persistence.memory import MemoryStore
-from agentworld_server.world.city import City
+from agentworld_server.world.city import City, load_city
 from agentworld_server.world.sim import Intent, TickResult, World
 
 A = "agt_A"
@@ -172,3 +174,48 @@ async def test_addressee_gets_fresh_observation(tiny_city: City) -> None:
     obs = [m for m in b.sent if m["type"] == "observation"]
     assert len(obs) == 1
     assert obs[0]["recent_speech"][-1]["text"]["text"] == "hi"
+
+
+async def test_role_comes_from_the_operator_and_needs_reach_viewers() -> None:
+    hub = Hub(World(load_city(REPO_CITY)), MemoryStore(), tick_s=0.1, roles={"sam": "police"})
+    viewer = FakeConn()
+    hub.attach_spectator(viewer)
+    hub.spawn(A, "sam")
+    hub.spawn("agt_B", "wren")
+    for _ in range(50):
+        await hub.tick_once()
+    await settle()
+    assert hub.world.observe(A)["self"]["role"] == "police"
+    assert "role" not in hub.world.observe("agt_B")["self"]
+    needs = [m for m in viewer.sent if m["type"] == "needs"]
+    assert len(needs) == 1 and set(needs[0]["agents"]) == {A, "agt_B"}  # type: ignore[call-overload]
+
+
+async def test_needs_pause_after_disconnect_and_resume_on_return(tiny_city: City) -> None:
+    hub = Hub(World(tiny_city), MemoryStore(), tick_s=0.1)
+    box = hub.attach_agent(A, FakeConn())
+    hub.spawn(A, "Wren")
+    hub.detach_agent(A, box)
+    before = hub.world.public_needs()
+    for _ in range(600):
+        hub.world.step()
+    assert hub.world.public_needs() == before
+    hub.attach_agent(A, FakeConn())
+    hub.spawn(A, "Wren")
+    for _ in range(600):
+        hub.world.step()
+    assert hub.world.public_needs() != before
+
+
+async def test_agent_gets_a_fresh_view_when_its_activity_ends() -> None:
+    hub = Hub(World(load_city(REPO_CITY)), MemoryStore(), tick_s=0.1)
+    conn = FakeConn()
+    hub.attach_agent(A, conn)
+    hub.world.spawn(A, "Wren", at="loc:cafe")
+    hub.world.submit(Intent(A, "01JFB7Q2K8M3X9Z4C6V1N0P5RT", "interact", {"verb": "eat"}))
+    for _ in range(300):
+        await hub.tick_once()
+        await asyncio.sleep(0)
+    await settle()
+    ended = next(k for k, m in enumerate(conn.sent) if m.get("event") == "activity_ended")
+    assert conn.sent[ended + 1]["type"] == "observation"

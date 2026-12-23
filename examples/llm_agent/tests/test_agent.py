@@ -2,7 +2,10 @@ import asyncio
 import json
 from typing import Any
 
+import brain
 import httpx
+import pytest
+import websockets
 from agent import run_agent
 
 from agentworld import Agent
@@ -60,3 +63,34 @@ async def test_call_cap(server_url: str) -> None:
         max_calls_per_hour=3,
     )
     assert calls == 3
+
+
+async def test_walks_to_food_and_eats_without_being_asked_again(
+    server_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One decision, "eat", carries through: walk to the café, then eat there."""
+    monkeypatch.setattr(brain, "WORTH_IT_BELOW", 90)  # starting needs vary: always offer food
+    calls = 0
+
+    async def hungry(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+        nonlocal calls
+        calls += 1
+        options = schema["properties"]["do"]["enum"]
+        return json.dumps({"thought": "", "say": "", "do": "eat" if "eat" in options else "wait"})
+
+    runner = asyncio.create_task(
+        run_agent(server_url, "llm-hungry", PERSONA, hungry, think_every_s=0.3, duration_s=25)
+    )
+    seen: list[str] = []
+    url = server_url.replace("/v1/awp", "/v1/spectate")
+    try:
+        async with websockets.connect(url) as viewer:
+            async with asyncio.timeout(24):
+                while "activity_started" not in seen:
+                    msg = json.loads(await viewer.recv())
+                    if msg["type"] == "event" and msg["event"] != "agent_joined":
+                        seen.append(msg["event"])
+        assert seen == ["move_started", "arrived", "activity_started"]
+        assert calls <= 3  # it does not keep asking the model while it is on its way
+    finally:
+        runner.cancel()

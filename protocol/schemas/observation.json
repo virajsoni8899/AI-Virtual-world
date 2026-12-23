@@ -34,6 +34,25 @@
       "title": "Capabilities",
       "type": "object"
     },
+    "Duty": {
+      "description": "What your role asks of you, and the next stop on your round.",
+      "properties": {
+        "next": {
+          "title": "Next",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "next"
+      ],
+      "title": "Duty",
+      "type": "object"
+    },
     "HeardSpeech": {
       "properties": {
         "age_s": {
@@ -208,6 +227,13 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "verbs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
         }
       },
       "required": [
@@ -230,6 +256,13 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "verbs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Verbs",
+          "type": "array"
         }
       },
       "required": [
@@ -260,6 +293,29 @@
     },
     "SelfView": {
       "properties": {
+        "duty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duty"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "home": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Home"
+        },
         "id": {
           "title": "Id",
           "type": "string"
@@ -279,8 +335,27 @@
           "title": "Name",
           "type": "string"
         },
+        "needs": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Needs",
+          "type": "object"
+        },
         "pos": {
           "$ref": "#/$defs/Pos"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
         },
         "state": {
           "title": "State",

@@ -1,7 +1,7 @@
 import json
 from typing import Any
 
-from brain import DECISION_SCHEMA, build_messages, parse_decision, should_think
+from brain import DECISION_SCHEMA, build_messages, decision_schema, parse_decision, should_think
 
 from awp import Observation
 
@@ -69,8 +69,105 @@ def test_build_messages_includes_speech_and_persona() -> None:
     assert "I said hello to Ilex" in user
 
 
-def test_schema_lists_actions() -> None:
-    assert DECISION_SCHEMA["properties"]["do"]["enum"] == ["move", "emote", "wait"]
+def me(location: str | None = "loc:plaza", **over: Any) -> dict[str, Any]:
+    needs = {"food": 20, "energy": 90, "fun": 60, "social": 90, **over.pop("needs", {})}
+    return {
+        "id": "agt_me",
+        "name": "Wren",
+        "location": location,
+        "pos": {"x": 0, "z": 0},
+        "state": "idle",
+        "home": "home:1",
+        "needs": needs,
+        **over,
+    }
+
+
+TOWN = [
+    {"id": "loc:market", "name": "Market Hall", "eta_s": 60, "verbs": ["eat"]},
+    {"id": "loc:cafe", "name": "Café", "eta_s": 30, "verbs": ["eat"]},
+    {"id": "loc:park", "name": "Park", "eta_s": 40, "verbs": ["relax"]},
+    {"id": "home:1", "name": "Your home", "eta_s": 80, "verbs": ["sleep"]},
+]
+CAFE = {
+    "id": "loc:cafe",
+    "name": "Café",
+    "description": {"source": "world", "text": "Cosy."},
+    "verbs": ["eat"],
+}
+DUTY = {"text": "Walk your round.", "next": "loc:park"}
+
+
+def choices(o: Observation) -> list[str]:
+    options: list[str] = decision_schema(o)["properties"]["do"]["enum"]
+    return options
+
+
+def test_choices_are_what_makes_sense_right_now() -> None:
+    assert choices(obs()) == ["move", "emote", "wait"]
+    # hungry and a bit bored, but wide awake: no point offering sleep
+    assert choices(obs(self=me(), places=TOWN)) == ["eat", "relax", "move", "emote", "wait"]
+    on_duty = me(role="police", duty=DUTY, needs={"food": 90, "fun": 90})
+    assert choices(obs(self=on_duty, places=TOWN)) == ["patrol", "move", "emote", "wait"]
+
+
+def test_an_exhausted_or_starving_officer_takes_a_break_first() -> None:
+    starving = me(role="police", duty=DUTY, needs={"food": 20, "fun": 50})
+    assert choices(obs(self=starving, places=TOWN)) == ["eat", "relax", "move", "emote", "wait"]
+    bored = me(role="police", duty=DUTY, needs={"food": 90, "fun": 10})
+    assert "patrol" in choices(obs(self=bored, places=TOWN))  # boredom is no excuse
+
+
+def test_nearly_empty_leaves_only_eating_or_sleeping() -> None:
+    assert choices(obs(self=me(needs={"food": 5, "energy": 40}), places=TOWN)) == ["eat"]
+    both = me(needs={"food": 8, "energy": 3})
+    assert choices(obs(self=both, places=TOWN)) == ["sleep", "eat"]
+
+
+def test_talking_to_nobody_turns_into_the_most_pressing_thing() -> None:
+    raw = json.dumps({"thought": "", "say": "Anyone here?", "do": "wait"})
+    alone = parse_decision(raw, obs(self=me(), places=TOWN, nearby_agents=[]))
+    assert (alone.action, alone.params, alone.then) == ("move", {"to": "loc:cafe"}, "eat")
+
+
+def test_prompt_says_how_the_agent_feels() -> None:
+    user = json.loads(build_messages(PERSONA, obs(self=me(), places=TOWN), [])[-1]["content"])
+    assert user["you"]["feeling"] == "very hungry"
+    assert any(p.get("good_for") == ["eat"] for p in user["places"])
+    fine = me(needs={"food": 90, "fun": 90})
+    user = json.loads(build_messages(PERSONA, obs(self=fine, places=TOWN), [])[-1]["content"])
+    assert user["you"]["feeling"] == "fine"
+
+
+def test_eating_here_or_walking_to_the_nearest_food() -> None:
+    raw = json.dumps({"thought": "food!", "say": "", "do": "eat"})
+    here = parse_decision(raw, obs(self=me("loc:cafe"), location=CAFE, places=TOWN))
+    assert (here.action, here.params, here.then) == ("interact", {"verb": "eat"}, None)
+    away = parse_decision(raw, obs(self=me(), places=TOWN))
+    assert (away.action, away.params, away.then) == ("move", {"to": "loc:cafe"}, "eat")
+    assert parse_decision(raw, obs(self=me(), places=[])).action == "wait"
+
+
+def test_can_say_where_it_is_going_and_go() -> None:
+    raw = json.dumps({"thought": "", "say": "I'm starving, off to the café!", "do": "eat"})
+    d = parse_decision(raw, obs(self=me(), places=TOWN))
+    assert d.action == "say" and d.follow is not None
+    assert (d.follow.action, d.follow.params, d.follow.then) == ("move", {"to": "loc:cafe"}, "eat")
+    # small models fill in "move" by habit while chatting; that must not end a conversation
+    raw = json.dumps({"thought": "", "say": "Hi Ilex!", "do": "move", "go_to": "loc:park"})
+    assert parse_decision(raw, obs(self=me(), places=TOWN)).follow is None
+
+
+def test_a_choice_that_was_not_offered_is_ignored() -> None:
+    raw = json.dumps({"thought": "", "say": "", "do": "sleep"})
+    assert parse_decision(raw, obs(self=me(), places=TOWN)).action == "wait"
+
+
+def test_patrol_walks_to_the_next_stop() -> None:
+    raw = json.dumps({"thought": "", "say": "", "do": "patrol"})
+    d = parse_decision(raw, obs(self=me(role="police", duty=DUTY, needs={"food": 90}), places=TOWN))
+    assert (d.action, d.params) == ("move", {"to": "loc:park"})
+    assert parse_decision(raw, obs(self=me(), places=TOWN)).action == "wait"
 
 
 def test_parse_say() -> None:

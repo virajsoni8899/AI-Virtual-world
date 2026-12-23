@@ -5,6 +5,7 @@ Nothing here does I/O; the gateway feeds intents in and ships results out.
 """
 
 import math
+import zlib
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -14,13 +15,14 @@ from awp.actions import EMOTE_KINDS, SAY_MAX_CHARS
 
 from .city import City
 from .graph import WalkGraph
+from .needs import NEARLY_FULL, TALK_GAIN, VERBS, decay, fill, starting_needs
 from .speech import HeardBuffer, contains_url
 
 AckStatus = Literal["accepted", "rejected", "duplicate"]
-Activity = Literal["idle", "walking", "sitting"]
+Activity = str  # idle, walking, sitting, or the state of one of needs.VERBS
 
 PERCEPTION_RADIUS_M = 20.0
-ACTIONS = ("move", "stop", "look", "say", "emote", "wait")
+ACTIONS = ("move", "stop", "look", "say", "emote", "interact", "wait")
 HEARING_RADIUS_M = 15.0
 SAYS_PER_WINDOW = 10
 SAY_WINDOW_S = 60.0
@@ -113,6 +115,12 @@ class _Agent:
     talking_to: tuple[str, int] | None = None  # (addressee, tick)
     seat: str | None = None
     emote: tuple[str, int] | None = None  # (kind, tick)
+    needs: dict[str, float] = field(default_factory=dict)
+    home: str | None = None
+    role: str | None = None
+    beat_i: int = 0  # the next stop on the round that comes with the role
+    doing: str | None = None  # verb of the activity in progress
+    present: bool = True  # False while its owner's program is disconnected
 
 
 class _Reject(Exception):
@@ -145,6 +153,7 @@ class World:
         self._seen: dict[str, OrderedDict[str, None]] = {}
         self._looks: list[str] = []
         self._seats: dict[str, str] = {}  # seat object id -> agent id
+        self._homes = frozenset(city.homes)
         self._place_by_node: dict[str, str] = {}
         for p in sorted(city.places.values(), key=lambda p: p.id):
             self._place_by_node.setdefault(p.anchor, p.id)
@@ -177,15 +186,41 @@ class World:
     def has_agent(self, agent_id: str) -> bool:
         return agent_id in self._agents
 
-    def spawn(self, agent_id: str, name: str, at: str = "loc:plaza") -> list[WorldEvent]:
+    def spawn(
+        self, agent_id: str, name: str, at: str = "loc:plaza", role: str | None = None
+    ) -> list[WorldEvent]:
         if agent_id in self._agents:
             return []
         place = self.city.places[at]
         node = self.city.nodes[place.anchor]
         x, z = self._standing_spot(agent_id, node.id)
-        self._agents[agent_id] = _Agent(agent_id, name, x, z, node.id, place.id)
-        ev = self._event("agent_joined", agent_id, place.id, {"name": name, "x": x, "z": z})
-        return [ev]
+        home = self._free_home(agent_id)
+        a = _Agent(agent_id, name, x, z, node.id, place.id, home=home)
+        a.needs = starting_needs(agent_id)
+        a.role = role if role in self.city.roles else None
+        self._agents[agent_id] = a
+        data: dict[str, Any] = {"name": name, "x": x, "z": z}
+        if a.role:
+            data["role"] = a.role
+        return [self._event("agent_joined", agent_id, place.id, data)]
+
+    def _free_home(self, agent_id: str) -> str | None:
+        """The same agent lands on the same home after a restart unless someone took it first."""
+        homes = self.city.homes
+        if not homes:
+            return None
+        start = zlib.crc32(agent_id.encode()) % len(homes)
+        taken = {a.home for a in self._agents.values()}
+        for k in range(len(homes)):
+            home = homes[(start + k) % len(homes)]
+            if home not in taken:
+                return home
+        return homes[start]  # more residents than homes: share
+
+    def set_present(self, agent_id: str, present: bool) -> None:
+        """Needs do not fall while an agent's program is disconnected."""
+        if agent_id in self._agents:
+            self._agents[agent_id].present = present
 
     def submit(self, intent: Intent) -> None:
         self._queue.append(intent)
@@ -218,6 +253,8 @@ class World:
             result.actions.append((intent, ack))
             result.events.extend(events)
         result.events.extend(self._advance())
+        if self.tick % self._ticks(1.0) == 0:
+            result.events.extend(self._live_one_second())
         result.looks, self._looks = self._looks, []
         return result
 
@@ -243,6 +280,7 @@ class World:
                 "id": p.id,
                 "name": p.name,
                 "description": {"source": "world", "text": p.description},
+                "verbs": self._verbs_for(a, p.id),
             }
         nearby_agents = []
         for o in sorted(self._agents.values(), key=lambda o: o.id):
@@ -258,6 +296,7 @@ class World:
                         "state": self._state(o),
                         "talking_to": self._talking_to(o),
                         "emote": self._recent_emote(o),
+                        "badges": [self.city.roles[o.role].title] if o.role else [],
                     }
                 )
         nearby_objects = []
@@ -278,18 +317,33 @@ class World:
         reach = self.graph.distances(self._entries(a))
         for p in sorted(self.city.places.values(), key=lambda p: p.id):
             length = reach.get(p.anchor)
-            if length is None:
+            if length is None or (p.id in self._homes and p.id != a.home):
                 continue
-            places.append({"id": p.id, "name": p.name, "eta_s": self._eta_int(length)})
+            name = "Your home" if p.id == a.home else p.name
+            places.append(
+                {
+                    "id": p.id,
+                    "name": name,
+                    "eta_s": self._eta_int(length),
+                    "verbs": list(p.verbs),
+                }
+            )
+        me: dict[str, Any] = {
+            "id": a.id,
+            "name": a.name,
+            "location": a.place,
+            "pos": {"x": round(a.x, 2), "z": round(a.z, 2)},
+            "state": self._state(a),
+            "needs": self._needs_view(a),
+            "home": a.home,
+        }
+        if a.role:
+            role = self.city.roles[a.role]
+            me["role"] = a.role
+            me["duty"] = {"text": role.duty, "next": role.beat[a.beat_i]}
         return {
             "seq": self.last_seq,
-            "self": {
-                "id": a.id,
-                "name": a.name,
-                "location": a.place,
-                "pos": {"x": round(a.x, 2), "z": round(a.z, 2)},
-                "state": self._state(a),
-            },
+            "self": me,
             "location": location,
             "nearby_agents": nearby_agents,
             "nearby_objects": nearby_objects,
@@ -311,7 +365,11 @@ class World:
                 "z": round(a.z, 3),
                 "place": a.place,
                 "activity": self._state(a),
+                "needs": self._needs_view(a),
+                "home": a.home,
             }
+            if a.role:
+                entry["role"] = a.role
             if a.seat:
                 entry["seat"] = a.seat
             if a.move:
@@ -322,6 +380,10 @@ class World:
             agents.append(entry)
         return {"seq": self.last_seq, "agents": agents}
 
+    def public_needs(self) -> dict[str, dict[str, int]]:
+        """For the viewer only; agents never see each other's needs."""
+        return {a.id: self._needs_view(a) for a in self._agents.values()}
+
     # --- internals ----------------------------------------------------------------------------
 
     def _eta_int(self, length_m: float) -> int:
@@ -330,7 +392,17 @@ class World:
     def _ticks(self, seconds: float) -> int:
         return round(seconds / self.tick_s)
 
+    def _needs_view(self, a: _Agent) -> dict[str, int]:
+        return {n: round(v) for n, v in a.needs.items()}
+
+    def _verbs_for(self, a: _Agent, place_id: str) -> list[str]:
+        if place_id in self._homes and place_id != a.home:
+            return []  # visiting is fine, sleeping in someone else's bed is not
+        return list(self.city.places[place_id].verbs)
+
     def _state(self, a: _Agent) -> Activity:
+        if a.doing:
+            return VERBS[a.doing].state
         if a.seat:
             return "sitting"
         return "walking" if a.move else "idle"
@@ -385,6 +457,8 @@ class World:
             return self._say(a, intent.params)
         if intent.action == "emote":
             return self._emote(a, intent.params)
+        if intent.action == "interact":
+            return self._interact(a, intent.params)
         raise _Reject("INVALID_PARAMS", f"action {intent.action!r} is not available yet")
 
     def _standing_spot(self, agent_id: str, node_id: str) -> tuple[float, float]:
@@ -443,12 +517,13 @@ class World:
             points = points[:1]  # already there: stay on the spot
         elif len(points) > 1:
             points[-1] = self._standing_spot(a.id, goal)
-        pre = self._stand_up(a)  # walking away from a bench stands you up first
+        # walking away ends what you were doing and stands you up from a bench first
+        pre = [*self._end_activity(a, "left"), *self._stand_up(a)]
         a.move = None
         if len(points) == 1:  # already there
             a.node, a.place = goal, goal_place
             data = {"at": goal, "place": goal_place, "x": round(a.x, 3), "z": round(a.z, 3)}
-            return [*pre, self._event("arrived", a.id, goal_place, data)]
+            return [*pre, self._event("arrived", a.id, goal_place, data), *self._on_beat(a)]
         cum = [0.0]
         for (x1, z1), (x2, z2) in zip(points, points[1:], strict=False):
             cum.append(cum[-1] + math.hypot(x2 - x1, z2 - z1))
@@ -474,7 +549,61 @@ class World:
 
     def _stop(self, a: _Agent) -> list[WorldEvent]:
         a.move = None
-        return [self._event("stopped", a.id, a.place, {"x": round(a.x, 3), "z": round(a.z, 3)})]
+        ended = self._end_activity(a, "stopped")
+        data = {"x": round(a.x, 3), "z": round(a.z, 3)}
+        return [*ended, self._event("stopped", a.id, a.place, data)]
+
+    def _interact(self, a: _Agent, params: dict[str, Any]) -> list[WorldEvent]:
+        verb = params.get("verb")
+        if not isinstance(verb, str) or verb not in VERBS:
+            raise _Reject("INVALID_PARAMS", f"verb must be one of {', '.join(VERBS)}")
+        if a.place is None or verb not in self._verbs_for(a, a.place):
+            raise _Reject("OUT_OF_RANGE", f"you cannot {verb} here")
+        if a.doing == verb:
+            raise _Reject("BUSY", f"you are already {VERBS[verb].state}")
+        have = a.needs[VERBS[verb].need]
+        if have >= NEARLY_FULL:
+            raise _Reject("INVALID_PARAMS", f"your {VERBS[verb].need} is already full")
+        ended = self._end_activity(a, "left")
+        a.doing = verb
+        eta = math.ceil((100 - have) / VERBS[verb].per_s - EPS)
+        data = {"verb": verb, "place": a.place, "eta_s": eta}
+        return [*ended, self._event("activity_started", a.id, a.place, data)]
+
+    def _end_activity(self, a: _Agent, reason: str) -> list[WorldEvent]:
+        if a.doing is None:
+            return []
+        verb, a.doing = a.doing, None
+        data = {"verb": verb, "place": a.place, "reason": reason}
+        return [self._event("activity_ended", a.id, a.place, data)]
+
+    def _live_one_second(self) -> list[WorldEvent]:
+        """Needs fall with time; the activity in progress fills one of them."""
+        events: list[WorldEvent] = []
+        for a in sorted(self._agents.values(), key=lambda a: a.id):
+            verb = VERBS[a.doing] if a.doing else None
+            if a.present:
+                decay(a.needs, 1.0, spare=verb.need if verb else None)
+            if verb:
+                fill(a.needs, verb.need, verb.per_s)
+                if a.needs[verb.need] >= 100:
+                    events.extend(self._end_activity(a, "done"))
+        return events
+
+    def _on_beat(self, a: _Agent) -> list[WorldEvent]:
+        """Someone with a round to walk has arrived: tick off the stop and give the next."""
+        if a.role is None:
+            return []
+        beat = self.city.roles[a.role].beat
+        if a.place != beat[a.beat_i]:
+            return []
+        a.beat_i = (a.beat_i + 1) % len(beat)
+        data = {"place": a.place, "next": beat[a.beat_i]}
+        return [self._event("patrolled", a.id, a.place, data)]
+
+    def _awake(self, a: _Agent) -> None:
+        if a.doing == "sleep":
+            raise _Reject("BUSY", "you are asleep; 'stop' or 'move' wakes you up")
 
     def _advance(self) -> list[WorldEvent]:
         events: list[WorldEvent] = []
@@ -499,6 +628,7 @@ class World:
                         },
                     )
                 )
+                events.extend(self._on_beat(a))
                 continue
             dist = k * self.step_m
             i = 1
@@ -511,6 +641,7 @@ class World:
         return events
 
     def _say(self, a: _Agent, params: dict[str, Any]) -> list[WorldEvent]:
+        self._awake(a)
         text = params.get("text")
         if not isinstance(text, str) or not 1 <= len(text) <= SAY_MAX_CHARS:
             raise _Reject("INVALID_PARAMS", f"say needs 'text' of 1-{SAY_MAX_CHARS} characters")
@@ -576,6 +707,7 @@ class World:
                 },
                 self.tick,
             )
+            fill(o.needs, "social", TALK_GAIN if len(listeners) > 1 else 0.0)
         audience = tuple(sorted(personal))
         return [
             WorldEvent(
@@ -600,6 +732,7 @@ class World:
         return [self._event("emoted", a.id, a.place, {"kind": "stand", "seat": seat})]
 
     def _emote(self, a: _Agent, params: dict[str, Any]) -> list[WorldEvent]:
+        self._awake(a)
         kind = params.get("kind")
         if kind not in EMOTE_KINDS:
             raise _Reject("INVALID_PARAMS", f"emote kind must be one of {', '.join(EMOTE_KINDS)}")

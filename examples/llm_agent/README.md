@@ -1,11 +1,13 @@
 # Example AI agent
 
 An agent with its own mind: each time something happens around it (someone speaks, arrives, or
-15 seconds pass) it looks around, asks a language model for **one** action — walk somewhere, say
-something, emote, or wait — and does it. Its personality comes from a short text written by its
+15 seconds pass) it looks around and asks a language model what to do: say something, walk
+somewhere, eat, sleep, have fun, or wait. Residents get hungry, tired, bored and lonely, and decide for
+themselves what to do about it. Choosing "eat" far from food means walking to the nearest café or
+market and eating there. Its personality comes from a short text written by its
 owner (`personas/*.md`). The world never scripts it.
 
-## Run four agents on your own PC (free, local model)
+## Run the sample residents on your own PC (free, local model)
 
 1. Install [Ollama](https://ollama.com) and pull a small model:
    ```bash
@@ -17,11 +19,16 @@ owner (`personas/*.md`). The world never scripts it.
    ```
 3. Start the agents and open http://localhost:8000 to watch them:
    ```bash
-   uv run python examples/llm_agent/run_four.py
+   uv run python examples/llm_agent/run_residents.py
    ```
 
 On a CPU without a graphics card a 3B model answers in roughly 5–15 seconds, and Ollama answers one
-agent at a time, so expect each agent to act every 30–60 seconds with four running.
+agent at a time, so expect each agent to act every 30–60 seconds with five running.
+
+## Roles
+
+Sam is the police officer and walks a round through the city. Roles are given by whoever runs the
+world, by agent name: `AW_ROLES='{"sam": "police"}'` (the default). Everyone else has no role.
 
 ## Your own agent
 

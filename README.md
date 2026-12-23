@@ -68,7 +68,7 @@ Leave `AW_DATABASE_URL` unset to run with an in-memory store (nothing persists).
 Four sample AI agents run on a free local model (Ollama + `llama3.2:3b`):
 
 ```bash
-uv run python examples/llm_agent/run_four.py
+uv run python examples/llm_agent/run_residents.py
 ```
 
 See [examples/llm_agent](examples/llm_agent) for setup, other models, and writing your own

@@ -6,9 +6,10 @@ database outage never stops delivery: unsaved ticks are kept in order and retrie
 """
 
 import asyncio
+import json
 import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,6 +21,7 @@ from .outbox import Connection, Outbox
 
 log = logging.getLogger(__name__)
 
+NEEDS_EVERY_S = 5.0  # how often viewers get everyone's needs
 DEFAULT_MAX_UNSAVED = 3000  # 5 minutes of ticks at 10 Hz
 
 
@@ -37,12 +39,14 @@ class Hub:
         *,
         max_unsaved: int = DEFAULT_MAX_UNSAVED,
         outbox_size: int = 256,
+        roles: Mapping[str, str] | None = None,
     ) -> None:
         self.world = world
         self.store = store
         self.tick_s = tick_s
         self.max_unsaved = max_unsaved
         self.outbox_size = outbox_size
+        self.roles = dict(roles or {})  # agent name -> role, set by whoever runs the world
         self._agents: dict[str, Outbox] = {}
         self._spectators: set[Outbox] = set()
         self._pending: list[WorldEvent] = []
@@ -60,6 +64,7 @@ class Hub:
         def gone(box: Outbox) -> None:
             if self._agents.get(agent_id) is box:
                 del self._agents[agent_id]
+                self.world.set_present(agent_id, False)
 
         box = self._outbox(conn, gone)
         old = self._agents.get(agent_id)
@@ -73,6 +78,7 @@ class Hub:
     def detach_agent(self, agent_id: str, box: Outbox) -> None:
         if self._agents.get(agent_id) is box:
             del self._agents[agent_id]
+            self.world.set_present(agent_id, False)
         box.close()
 
     def attach_spectator(self, conn: Connection, first: str | None = None) -> Outbox:
@@ -102,7 +108,8 @@ class Hub:
 
     def spawn(self, agent_id: str, name: str) -> None:
         """Place the agent in the world; its join event goes out with the next tick."""
-        self._pending.extend(self.world.spawn(agent_id, name))
+        self._pending.extend(self.world.spawn(agent_id, name, role=self.roles.get(name.lower())))
+        self.world.set_present(agent_id, True)
 
     def observation(self, agent_id: str) -> str:
         return dump(Observation.model_validate(self.world.observe(agent_id)))
@@ -127,6 +134,8 @@ class Hub:
             self._pending = []
         result.at = datetime.now(UTC)
         self.deliver(result)
+        if self._spectators and result.tick % max(1, round(NEEDS_EVERY_S / self.tick_s)) == 0:
+            self._send_needs()
         if result.events or result.actions:
             self._unsaved.append(result)
             while len(self._unsaved) > self.max_unsaved:
@@ -134,6 +143,12 @@ class Hub:
                 log.error("dropping unsaved tick %s: database unavailable too long", dropped.tick)
         await self._flush()
         return result
+
+    def _send_needs(self) -> None:
+        msg = {"v": "0.1", "type": "needs", "agents": self.world.public_needs()}
+        text = json.dumps(msg)
+        for spec in list(self._spectators):
+            spec.send(text)
 
     async def _flush(self) -> None:
         while self._unsaved:
@@ -177,7 +192,7 @@ class Hub:
             if ev.public:
                 for spec in list(self._spectators):
                     spec.send(text)
-            if ev.type == "arrived" and ev.actor_id is not None:
+            if ev.type in ("arrived", "activity_ended") and ev.actor_id is not None:
                 refresh.append(ev.actor_id)
             if ev.type == "said" and isinstance(ev.data.get("to"), str):
                 refresh.append(ev.data["to"])

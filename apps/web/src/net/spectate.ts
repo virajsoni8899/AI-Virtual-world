@@ -1,4 +1,4 @@
-import { useWorld, type CityMap, type WireEvent, type WireSnapshot } from "../store/world";
+import { useWorld, type CityMap, type Needs, type WireEvent, type WireSnapshot } from "../store/world";
 
 const NGROK_HEADERS = { "ngrok-skip-browser-warning": "1" };
 
@@ -31,6 +31,8 @@ export function connectSpectator(url: string = spectateUrl()): () => void {
         delay = 1000;
       } else if (msg.type === "event") {
         store.applyEvent(msg as WireEvent);
+      } else if (msg.type === "needs") {
+        store.applyNeeds((msg as unknown as { agents: Record<string, Needs> }).agents);
       }
     };
     ws.onclose = () => {

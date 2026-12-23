@@ -93,6 +93,7 @@ export interface PlaceView {
   description: Text;
   id: string;
   name: string;
+  verbs?: string[];
 }
 export interface Text {
   source: "agent" | "world";
@@ -119,6 +120,7 @@ export interface PlaceEta {
   eta_s: number;
   id: string;
   name: string;
+  verbs?: string[];
 }
 export interface HeardSpeech {
   age_s: number;
@@ -134,11 +136,24 @@ export interface AgentRef {
   name: string;
 }
 export interface SelfView {
+  duty?: Duty | null;
+  home?: string | null;
   id: string;
   location: string | null;
   name: string;
+  needs?: {
+    [k: string]: number;
+  };
   pos: Pos;
+  role?: string | null;
   state: string;
+}
+/**
+ * What your role asks of you, and the next stop on your round.
+ */
+export interface Duty {
+  next: string;
+  text: string;
 }
 export interface Pos {
   x: number;

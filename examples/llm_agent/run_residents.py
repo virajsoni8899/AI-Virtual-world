@@ -1,8 +1,8 @@
-"""Start the four sample agents (Wren, Ilex, Maya, Theo) together for a demo.
+"""Start the sample residents (Wren, Ilex, Maya, Theo, and Sam the police officer) together.
 
-uv run python examples/llm_agent/run_four.py                      # local server, local Ollama
-uv run python examples/llm_agent/run_four.py --minutes 5
-uv run python examples/llm_agent/run_four.py --url wss://<id>.ngrok-free.app/v1/awp
+uv run python examples/llm_agent/run_residents.py                      # local server, local Ollama
+uv run python examples/llm_agent/run_residents.py --minutes 5
+uv run python examples/llm_agent/run_residents.py --url wss://<id>.ngrok-free.app/v1/awp
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from agent import run_agent
 from providers import from_env
 
 PERSONAS = Path(__file__).resolve().parent / "personas"
-NAMES = ["wren", "ilex", "maya", "theo"]
+NAMES = ["wren", "ilex", "maya", "theo", "sam"]
 
 
 async def main(url: str, minutes: float | None) -> None:

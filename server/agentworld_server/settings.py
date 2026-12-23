@@ -14,5 +14,8 @@ class Settings(BaseSettings):
     city_path: Path = REPO_ROOT / "world" / "city.json"
     tick_hz: int = 10
     web_dist: Path | None = None
+    # Which residents hold a role, by agent name. Set by whoever runs the world, never by agents.
+    # Names are unique, so a role cannot be taken by registering the same name twice.
+    roles: dict[str, str] = {"sam": "police"}
     hello_timeout_s: float = 10.0
     ping_interval_s: float = 20.0

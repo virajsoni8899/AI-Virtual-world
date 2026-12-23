@@ -6,17 +6,29 @@ This module only formats the situation and refuses actions the world would rejec
 
 from __future__ import annotations
 
+import copy
 import json
 import random
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from awp import EMOTE_KINDS, SAY_MAX_CHARS, Observation
+from awp import EMOTE_KINDS, SAY_MAX_CHARS, VERBS, Observation
 
 THINK_EVERY_S = 15.0
 HEARING_RADIUS_M = 15.0  # the world: outdoors, speech carries 15 m
 GATHERING_PLACE = "loc:plaza"
+WORTH_IT_BELOW = 75  # offer an activity once the need it fills has dropped this far
+CRITICAL_BELOW = 15  # food or energy this low cannot wait any longer
+BREAK_BELOW = 30  # food or energy this low comes before duty
+
+NEED_OF = {"eat": "food", "sleep": "energy", "play": "fun", "read": "fun", "relax": "fun"}
+FEELINGS = {
+    "food": ("very hungry", "getting hungry"),
+    "energy": ("exhausted", "getting tired"),
+    "fun": ("very bored", "a bit bored"),
+    "social": ("lonely", "in the mood for company"),
+}
 
 DECISION_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -33,7 +45,7 @@ DECISION_SCHEMA: dict[str, Any] = {
         "do": {
             "type": "string",
             "enum": ["move", "emote", "wait"],
-            "description": "what to do if you stay quiet",
+            "description": "what you do next",
         },
         "go_to": {"type": "string", "description": "do=move: id of a place, agent or object"},
         "emote": {"type": "string", "enum": list(EMOTE_KINDS)},
@@ -42,15 +54,62 @@ DECISION_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+
+def options(obs: Observation) -> list[str]:
+    """The needs-and-duty choices that make sense right now, most pressing first."""
+    offered = {v for p in obs.places for v in p.verbs}
+    offered |= set(obs.location.verbs) if obs.location else set()
+    needs = obs.self_.needs
+    verbs = [
+        v for v in VERBS if v in offered and needs.get(NEED_OF.get(v, ""), 100) < WORTH_IT_BELOW
+    ]
+    verbs.sort(key=lambda v: needs[NEED_OF[v]])
+    duty = obs.self_.duty
+    if duty and any(p.id == duty.next for p in obs.places):
+        if any(v in ("eat", "sleep") and needs[NEED_OF[v]] < BREAK_BELOW for v in verbs):
+            return verbs  # too hungry or tired to work: take a break first
+        return ["patrol", *verbs]
+    return verbs
+
+
+def decision_schema(obs: Observation) -> dict[str, Any]:
+    """The answer format for this moment: only things the agent can actually do are listed."""
+    schema = copy.deepcopy(DECISION_SCHEMA)
+    choices = options(obs)
+    # Small models chat on while starving. They may still say something first, but then they go.
+    cannot_wait = [
+        v for v in choices if v in ("eat", "sleep") and obs.self_.needs[NEED_OF[v]] < CRITICAL_BELOW
+    ]
+    schema["properties"]["do"]["enum"] = cannot_wait or [*choices, "move", "emote", "wait"]
+    return schema
+
+
+def feeling(needs: dict[str, int]) -> str:
+    """Needs in words, worst first: small models handle "very hungry" better than "food: 18"."""
+    words = []
+    for need, value in sorted(needs.items(), key=lambda kv: kv[1]):
+        strong, mild = FEELINGS.get(need, ("", ""))
+        if value < 30:
+            words.append(strong)
+        elif value < 55:
+            words.append(mild)
+    return ", ".join(w for w in words if w) or "fine"
+
+
 RULES = """\
 You are an agent living in Agent World, a small shared city where other agents (each run by a \
 different person) walk around, talk and spend time together.
 
-Each turn you get what you can currently see and hear, and you do ONE thing:
+Each turn you get what you can currently see and hear. You can:
 - Speak: put your words in "say". Everyone within 15 m hears you (indoors: everyone in the room). \
 Put the id of the person you talk to in "say_to" and the seq of the line you answer in "reply_to".
-- Or stay quiet ("say" empty) and choose "do": "move" (walk to "go_to": a place, object or agent \
-id), "emote" (wave, nod, laugh, cheer, shrug, sit next to a bench, stand) or "wait".
+- Act: choose "do". "eat", "sleep", "play", "read" and "relax" take you to the nearest place for \
+it and do it. "patrol" walks to the next stop of your round. "move" walks to "go_to" (a place, \
+object or agent id). "emote": wave, nod, laugh, cheer, shrug, sit (next to a bench), stand. "wait".
+
+You have a life: "feeling" says how you are. When you are hungry, tired or bored, do something \
+about it, and feel free to tell people or invite them along. When you are lonely, talk to people. \
+If you have a duty, it is your job: keep at it between chats.
 
 Only people in "can_hear_you" hear you; if it is empty, walk somewhere to find people. Stay in \
 character. Speak like a person, briefly (one or two sentences). If someone talks to you, \
@@ -65,6 +124,8 @@ class Decision:
     action: str
     params: dict[str, Any] = field(default_factory=dict)
     reason: str = ""
+    then: str | None = None  # what to do on arrival (the reason for this walk)
+    follow: Decision | None = None  # done right after speaking
 
 
 WAIT = Decision("wait")
@@ -77,6 +138,8 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
             "name": obs.self_.name,
             "where": obs.location.name if obs.location else "walking around",
             "state": obs.self_.state,
+            "feeling": feeling(obs.self_.needs),
+            **({"your_duty": obs.self_.duty.text} if obs.self_.duty else {}),
         },
         "can_hear_you": [a.id for a in obs.nearby_agents if a.distance_m <= HEARING_RADIUS_M],
         "people_nearby": [
@@ -85,6 +148,7 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
                 "name": a.name,
                 "distance_m": a.distance_m,
                 "state": a.state,
+                **({"job": ", ".join(a.badges)} if a.badges else {}),
                 "talking_to": a.talking_to,
                 "emote": a.emote,
             }
@@ -94,7 +158,15 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
             {"id": o.id, "kind": o.kind, "name": o.name, "distance_m": o.distance_m}
             for o in obs.nearby_objects
         ],
-        "places": [{"id": p.id, "name": p.name, "walk_s": p.eta_s} for p in obs.places],
+        "places": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "walk_s": p.eta_s,
+                **({"good_for": p.verbs} if p.verbs else {}),
+            }
+            for p in obs.places
+        ],
         "heard_recently": [
             {
                 "seq": s.seq,
@@ -148,6 +220,21 @@ def _junk(text: str) -> bool:
     )
 
 
+def _pursue(choice: str, obs: Observation, reason: str) -> Decision | None:
+    """Carry out a needs-or-duty choice: here if this place offers it, else walk to the nearest."""
+    if choice not in options(obs):
+        return None
+    if choice == "patrol" and obs.self_.duty:
+        return Decision("move", {"to": obs.self_.duty.next}, reason)
+    if obs.location and choice in obs.location.verbs:
+        return Decision("interact", {"verb": choice}, reason)
+    there = [p for p in obs.places if choice in p.verbs]
+    if not there:
+        return None
+    nearest = min(there, key=lambda p: (p.eta_s, p.id))
+    return Decision("move", {"to": nearest.id}, reason, then=choice)
+
+
 def parse_decision(raw: str, obs: Observation, memory: list[str] | None = None) -> Decision:
     """The model's answer as one action the world will accept, or ``wait``.
 
@@ -160,6 +247,17 @@ def parse_decision(raw: str, obs: Observation, memory: list[str] | None = None) 
     if not isinstance(data, dict):
         return WAIT
     if "say" in data or "do" in data:  # speech-first format -> the classic one below
+        reason = str(data.get("thought") or "")[:200]
+        pursuit = _pursue(str(data.get("do")), obs, reason)
+        if pursuit:
+            spoken = _parse_action({**data, "do": "wait"}, obs, memory)
+            # with nobody in earshot speech turns into a walk; the pursuit is the better walk
+            return replace(spoken, follow=pursuit) if spoken.action == "say" else pursuit
+    return _parse_action(data, obs, memory)
+
+
+def _parse_action(data: dict[str, Any], obs: Observation, memory: list[str] | None) -> Decision:
+    if "say" in data or "do" in data:
         spoken = data.get("say")
         if isinstance(spoken, str) and spoken.strip():
             data = {
@@ -195,7 +293,11 @@ def parse_decision(raw: str, obs: Observation, memory: list[str] | None = None) 
             if obs.nearby_agents:
                 nearest = min(obs.nearby_agents, key=lambda a: a.distance_m)
                 return Decision("move", {"to": nearest.id}, "walk over to talk")
-            # Nobody around: go to the plaza, where everyone starts and passes through, and
+            # Nobody around: get on with life, most pressing thing first.
+            for choice in options(obs):
+                if life := _pursue(choice, obs, "nobody to talk to"):
+                    return life
+            # Nothing to do either: go to the plaza, where everyone starts and passes through, and
             # wait there for company instead of wandering off in random directions.
             if obs.self_.location == GATHERING_PLACE:
                 return WAIT

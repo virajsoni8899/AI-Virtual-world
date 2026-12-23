@@ -7,7 +7,7 @@ from agentworld_server.world.sim import Intent, TickResult, World, WorldEvent
 from agentworld_server.world.speech import contains_url
 
 A, B, FAR = "agt_A", "agt_B", "agt_FAR"
-SIX = ["move", "stop", "look", "say", "emote", "wait"]
+ALL = ["move", "stop", "look", "say", "emote", "interact", "wait"]
 
 
 def say(w: World, who: str, aid: str, text: str, **extra: Any) -> TickResult:
@@ -125,4 +125,4 @@ def test_recent_speech_capped_at_10(world: World) -> None:
 
 
 def test_capabilities_list(world: World) -> None:
-    assert world.observe(A)["capabilities"]["actions"] == SIX
+    assert world.observe(A)["capabilities"]["actions"] == ALL

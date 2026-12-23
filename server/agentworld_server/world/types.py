@@ -15,6 +15,16 @@ class Place:
     description: str
     anchor: str
     indoor: bool
+    verbs: tuple[str, ...] = ()  # what you can do there
+
+
+@dataclass(frozen=True, slots=True)
+class Role:
+    """A job some residents hold: its title, what it asks of them, and the round they walk."""
+
+    title: str
+    duty: str
+    beat: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

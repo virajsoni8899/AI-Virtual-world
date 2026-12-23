@@ -26,6 +26,7 @@ EDGE = PITCH / 2 - WALK  # the same line, measured from the block centre (15 m)
 nodes: list[dict] = []
 edges: list[list[str]] = []
 places: list[dict] = []
+homes: list[dict] = []
 buildings: list[dict] = []
 objects: list[dict] = []
 features: list[dict] = []
@@ -194,8 +195,9 @@ def ring(prefix: str, bx: int, bz: int, radius: float) -> list[str]:
 
 def houses(bx: int, bz: int) -> None:
     for k, (dx, dz) in enumerate([(-7, -6.5), (7, -6.5), (-7, 6.5), (7, 6.5)]):
+        bid = f"house_{bx + 3}_{bz + 3}_{k}"
         build(
-            f"house_{bx + 3}_{bz + 3}_{k}",
+            bid,
             (bx, bz),
             dx,
             dz,
@@ -205,6 +207,9 @@ def houses(bx: int, bz: int) -> None:
             "house",
             "n" if dz < 0 else "s",
         )
+        inside = node(f"node:{bid}_in", bx * PITCH + dx, bz * PITCH + dz, f"node:{bid}_door")
+        homes.append({"id": f"home:{bid}", "name": f"House {len(homes) + 1}", "anchor": inside})
+        buildings[-1]["place"] = f"home:{bid}"
 
 
 def flats(bx: int, bz: int, h: float) -> None:
@@ -523,6 +528,34 @@ for x, z in ((-PITCH - 8, -PITCH + 11.3), (-PITCH + 8, -PITCH + 11.3)):
 
 close_pavements()
 
+# What people can do at a place, and the round the police walk ----------------------------------
+VERBS = {
+    "cafe": ["eat"],
+    "market": ["eat"],
+    "park": ["relax"],
+    "library": ["read"],
+    "field": ["play"],
+}
+for p in places:
+    if p["id"].removeprefix("loc:") in VERBS:
+        p["verbs"] = VERBS[p["id"].removeprefix("loc:")]
+roles = {
+    "police": {
+        "title": "Police officer",
+        "duty": "Keep the city safe: walk your round, look around, and check that people are fine.",
+        "beat": [
+            "loc:mall",
+            "loc:bank",
+            "loc:square",
+            "loc:hospital",
+            "loc:cafe",
+            "loc:park",
+            "loc:market",
+            "loc:police",
+        ],
+    }
+}
+
 zones = [
     {"name": "City Centre", "x": 0, "z": 0},
     {"name": "Business District", "x": 80, "z": -90},
@@ -537,6 +570,8 @@ city = {
     "nodes": nodes,
     "edges": edges,
     "places": places,
+    "homes": homes,
+    "roles": roles,
     "buildings": buildings,
     "objects": objects,
     "features": features,

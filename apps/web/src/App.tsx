@@ -1,9 +1,46 @@
 import { useEffect, useState } from "react";
 import { connectSpectator, loadMap } from "./net/spectate";
-import { useWorld } from "./store/world";
+import { placeName, useWorld, type Needs } from "./store/world";
 import { AnimeCity } from "./views/anime/AnimeCity";
 import { MapView2D } from "./views/MapView2D";
 import { appearanceFor } from "./views/scene/appearance";
+
+const STATUS: Record<string, string> = {
+  idle: "Idle",
+  walking: "Walking",
+  sitting: "Sitting",
+  eating: "Eating",
+  sleeping: "Sleeping",
+  playing: "Playing",
+  reading: "Reading",
+  relaxing: "Relaxing",
+};
+const ROLE_NAME: Record<string, string> = { police: "Police officer" };
+const NEED_NAMES = [
+  ["food", "Food"],
+  ["energy", "Energy"],
+  ["fun", "Fun"],
+  ["social", "Company"],
+] as const;
+
+function NeedBars({ needs }: { needs: Needs }) {
+  return (
+    <div className="needs">
+      {NEED_NAMES.map(([key, label]) => {
+        const value = needs[key] ?? 0;
+        return (
+          <div key={key} className="need">
+            <span>{label}</span>
+            <div className="bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
+              <div className={value < 30 ? "fill low" : "fill"} style={{ width: `${value}%` }} />
+            </div>
+            <span className="value">{value}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 function AgentCard() {
   const selected = useWorld((s) => s.selected);
@@ -11,8 +48,9 @@ function AgentCard() {
   const map = useWorld((s) => s.map);
   const setSelected = useWorld((s) => s.setSelected);
   if (!selected || !agent) return null;
-  const place = map?.places.find((p) => p.id === agent.place)?.name;
-  const look = appearanceFor(agent.id);
+  const atHome = !!agent.home && agent.place === agent.home;
+  const place = atHome ? "At home" : agent.place ? placeName(map, agent.place) : undefined;
+  const look = appearanceFor(agent.id, agent.role);
   return (
     <aside className="card">
       <div className="card-head">
@@ -21,7 +59,7 @@ function AgentCard() {
         </div>
         <div>
           <div className="card-name">{agent.name}</div>
-          <div className="card-id">{agent.id}</div>
+          <div className="card-id">{agent.role ? (ROLE_NAME[agent.role] ?? agent.role) : agent.id}</div>
         </div>
         <button className="close" onClick={() => setSelected(null)} aria-label="Close">
           ×
@@ -31,11 +69,18 @@ function AgentCard() {
         <dt>Status</dt>
         <dd>
           <span className={agent.activity === "walking" ? "dot walking" : "dot"} />
-          {agent.activity === "walking" ? "Walking" : agent.activity === "sitting" ? "Sitting" : "Idle"}
+          {STATUS[agent.activity]}
         </dd>
         <dt>Location</dt>
         <dd>{place ?? (agent.activity === "walking" ? "On the move" : "Out and about")}</dd>
+        {agent.home && !atHome && (
+          <>
+            <dt>Home</dt>
+            <dd>{placeName(map, agent.home)}</dd>
+          </>
+        )}
       </dl>
+      {agent.needs && <NeedBars needs={agent.needs} />}
       {agent.lastSaid.length > 0 && (
         <div className="said">
           <h3>Recently said</h3>

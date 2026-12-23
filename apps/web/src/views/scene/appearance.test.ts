@@ -6,6 +6,13 @@ describe("appearanceFor", () => {
     expect(appearanceFor("agt_01ABC")).toEqual(appearanceFor("agt_01ABC"));
   });
 
+  it("puts police in uniform but keeps their face", () => {
+    const [plain, police] = [appearanceFor("agt_1"), appearanceFor("agt_1", "police")];
+    expect(police.shirt).toBe(police.pants);
+    expect(police.shirt).not.toBe(plain.shirt);
+    expect({ ...police, shirt: "", pants: "", shoes: "" }).toEqual({ ...plain, shirt: "", pants: "", shoes: "" });
+  });
+
   it("varies across agents", () => {
     const looks = new Set(
       Array.from({ length: 40 }, (_, i) => JSON.stringify(appearanceFor(`agt_${i}`))),

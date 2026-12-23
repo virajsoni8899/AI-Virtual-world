@@ -134,7 +134,7 @@ export const AnimeCrowd = memo(function AnimeCrowd({ outlines }: { outlines: boo
     for (const part of PARTS) {
       const m = meshes.current[part];
       if (!m) continue;
-      list.forEach((a, i) => m.setColorAt(i, col.set(colourOf(part, appearanceFor(a.id)))));
+      list.forEach((a, i) => m.setColorAt(i, col.set(colourOf(part, appearanceFor(a.id, a.role)))));
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
   }, [list, size]);

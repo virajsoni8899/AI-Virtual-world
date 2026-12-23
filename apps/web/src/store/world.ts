@@ -9,14 +9,30 @@ export interface AgentView {
   x: number;
   z: number;
   place: string | null;
-  activity: "idle" | "walking" | "sitting";
+  activity: Activity;
   path: Pt[];
   startedAt: number; // ms, client clock
   etaS: number;
   speech: { text: string; to: string | null; until: number } | null;
   emote: { kind: string; until: number } | null;
   lastSaid: string[]; // newest first, max 5
+  needs?: Needs;
+  home?: string | null;
+  role?: string;
 }
+
+/** 0 (desperate) to 100 (full). */
+export type Needs = Record<string, number>;
+
+export type Activity = "idle" | "walking" | "sitting" | "eating" | "sleeping" | "playing" | "reading" | "relaxing";
+const ACTIVITY_OF: Record<string, Activity> = {
+  eat: "eating",
+  sleep: "sleeping",
+  play: "playing",
+  read: "reading",
+  relax: "relaxing",
+};
+const RESTING: ReadonlySet<string> = new Set(["sitting", ...Object.values(ACTIVITY_OF)]);
 
 const EMOTE_MS = 2500;
 const LAST_SAID_MAX = 5;
@@ -46,6 +62,8 @@ export interface CityMap {
   nodes: { id: string; x: number; z: number }[];
   edges: [string, string][];
   places: { id: string; name: string; description: string; anchor: string; indoor: boolean }[];
+  /** Homes of residents: not public places, so they get no label on the map. */
+  homes?: { id: string; name: string; anchor: string }[];
   buildings: { id: string; place: string | null; x: number; z: number; w: number; d: number; h: number; style?: string; front?: string }[];
   objects: { id: string; kind: string; name: string; node: string; verbs: string[] }[];
   /** Streets for cars; people walk on `nodes`/`edges`. */
@@ -92,6 +110,9 @@ export interface WireSnapshot {
     path?: Pt[];
     eta_s?: number;
     elapsed_s?: number;
+    needs?: Needs;
+    home?: string | null;
+    role?: string;
   }[];
 }
 
@@ -112,6 +133,7 @@ interface WorldState {
   setConnected: (connected: boolean) => void;
   applySnapshot: (s: WireSnapshot, nowMs?: number) => void;
   applyEvent: (e: WireEvent, nowMs?: number) => void;
+  applyNeeds: (needs: Record<string, Needs>) => void;
 }
 
 const FEED_MAX = 30;
@@ -145,9 +167,9 @@ export function positionAt(a: AgentView, nowMs: number): { x: number; z: number 
   return { x: x1 + (x2 - x1) * t, z: z1 + (z2 - z1) * t };
 }
 
-function placeName(map: CityMap | null, id: unknown): string {
+export function placeName(map: CityMap | null, id: unknown): string {
   if (typeof id !== "string") return "somewhere";
-  return map?.places.find((p) => p.id === id)?.name ?? id;
+  return (map?.places.find((p) => p.id === id) ?? map?.homes?.find((h) => h.id === id))?.name ?? id;
 }
 
 function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap | null): string | null {
@@ -169,6 +191,12 @@ function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap 
     }
     case "emoted":
       return `${who} ${EMOTE_VERB[String(e.data.kind)] ?? String(e.data.kind)}`;
+    case "activity_started":
+      return `${who} is ${ACTIVITY_OF[String(e.data.verb)] ?? "busy"} at ${placeName(map, e.data.place)}`;
+    case "activity_ended":
+      return e.data.reason === "done" ? `${who} finished ${ACTIVITY_OF[String(e.data.verb)] ?? "that"}` : null;
+    case "patrolled":
+      return `${who} checked on ${placeName(map, e.data.place)}`;
     default:
       return null;
   }
@@ -204,13 +232,16 @@ export const useWorld = create<WorldState>((set, get) => ({
         x: a.x,
         z: a.z,
         place: a.place,
-        activity: walking ? "walking" : a.activity === "sitting" ? "sitting" : "idle",
+        activity: walking ? "walking" : RESTING.has(a.activity) ? (a.activity as Activity) : "idle",
         path: walking ? a.path! : [],
         startedAt: nowMs - (a.elapsed_s ?? 0) * 1000,
         etaS: a.eta_s ?? 0,
         speech: null,
         emote: null,
         lastSaid: [],
+        needs: a.needs,
+        home: a.home,
+        role: a.role,
       };
     }
     // A fresh snapshot starts a fresh feed: say who is already here so it never looks empty.
@@ -242,7 +273,14 @@ export const useWorld = create<WorldState>((set, get) => ({
           speech: null,
           emote: null,
           lastSaid: [],
+          role: typeof e.data.role === "string" ? e.data.role : undefined,
         };
+        break;
+      case "activity_started":
+        if (current) agents[id] = { ...current, activity: ACTIVITY_OF[String(e.data.verb)] ?? "idle" };
+        break;
+      case "activity_ended":
+        if (current) agents[id] = { ...current, activity: "idle" };
         break;
       case "move_started":
         if (current) {
@@ -299,5 +337,13 @@ export const useWorld = create<WorldState>((set, get) => ({
       ? [{ key: ++feedCounter, seq: e.seq, text }, ...state.feed].slice(0, FEED_MAX)
       : state.feed;
     set({ seq: e.seq, agents, feed });
+  },
+
+  applyNeeds: (needs) => {
+    const agents = { ...get().agents };
+    for (const [id, n] of Object.entries(needs)) {
+      if (agents[id]) agents[id] = { ...agents[id], needs: n };
+    }
+    set({ agents });
   },
 }));

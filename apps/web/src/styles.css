@@ -73,15 +73,21 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 }
 .card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .avatar {
-  width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+  flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
   font-weight: 700; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.7);
 }
 .card-name { font-weight: 700; font-size: 16px; }
-.card-id { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+.card-id { font-size: 11px; overflow-wrap: anywhere; color: var(--muted); font-family: ui-monospace, monospace; }
 .close { margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 22px; cursor: pointer; }
 .card dl { display: grid; grid-template-columns: 1fr 2fr; gap: 6px 10px; margin: 0; font-size: 13px; }
 .card dt { margin: 0; align-self: center; }
 .card dd { margin: 0; display: flex; align-items: center; gap: 6px; }
+.needs { margin-top: 14px; display: grid; gap: 6px; font-size: 12px; }
+.need { display: grid; grid-template-columns: 62px 1fr 26px; align-items: center; gap: 8px; }
+.need .bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+.need .fill { height: 100%; border-radius: inherit; background: var(--live); transition: width 1s linear; }
+.need .fill.low { background: #ff7b6b; }
+.need .value { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hint { margin: 14px 0 0; font-size: 12px; color: var(--muted); }
 
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #9aa0a6; }
@@ -114,7 +120,7 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 
 .above-head { display: flex; flex-direction: column; align-items: center; gap: 4px; transform: translateY(-50%); }
 .bubble {
-  max-width: 220px; padding: 7px 11px; border-radius: 14px; font-size: 12.5px; line-height: 1.35;
+  width: max-content; max-width: 220px; padding: 7px 11px; border-radius: 14px; font-size: 12.5px; line-height: 1.35;
   color: #1d1f27; background: #fffdf8; box-shadow: 0 4px 14px rgba(0,0,0,0.28);
   position: relative; white-space: normal; text-align: left; animation: pop 0.18s ease-out;
 }

@@ -45,7 +45,7 @@ describe("Traffic", () => {
     }
     expect(closest).toBeGreaterThan(2.8); // passing cars are 3.5 m apart
     expect(Math.min(...travelled)).toBeGreaterThan(300); // nobody is stuck
-  });
+  }, 30_000); // three simulated minutes: slow when the whole suite shares the CPU
 
   it("keeps to the right-hand lane", () => {
     const t = new Traffic(roads, 20, 3);
