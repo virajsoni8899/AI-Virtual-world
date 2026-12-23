@@ -83,18 +83,59 @@ function boardStand(): THREE.BufferGeometry {
   ]);
 }
 
+/** Red-and-white striped awning, tilted down towards the street. */
 function awning(): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(1, 1, 1);
+  const stripes = 7;
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < stripes; i++) {
+    const s = new THREE.BoxGeometry(1 / stripes, 1, 1);
+    s.translate(-0.5 + (i + 0.5) / stripes, 0, 0);
+    parts.push(painted(s, i % 2 ? "#ffffff" : "#e8473e"));
+  }
+  const g = mergeGeometries(parts);
   g.rotateX(0.35);
   return g;
 }
 
+function cross(): THREE.BufferGeometry {
+  return mergeGeometries([
+    painted(at(new THREE.BoxGeometry(2.0, 2.0, 0.12), 0, 0, 0), "#ffffff"),
+    painted(at(new THREE.BoxGeometry(0.55, 1.6, 0.16), 0, 0, 0.04), "#e8473e"),
+    painted(at(new THREE.BoxGeometry(1.6, 0.55, 0.16), 0, 0, 0.04), "#e8473e"),
+  ]);
+}
+
+/** Classical triangular gable over columns: triangle faces front and back (±z). */
+function pediment(): THREE.BufferGeometry {
+  const shape = new THREE.Shape([new THREE.Vector2(-0.5, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0, 1)]);
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+  g.translate(0, 0, -0.5);
+  return g;
+}
+
+/** Small cartoon car (body takes the instance colour; windows and wheels stay dark/blue). */
+function car(): THREE.BufferGeometry {
+  const parts = [
+    painted(at(new THREE.BoxGeometry(3.6, 0.8, 1.6), 0, 0.65, 0), "#ffffff"),
+    painted(at(new THREE.BoxGeometry(2.0, 0.65, 1.45), -0.2, 1.35, 0), "#ffffff"),
+    painted(at(new THREE.BoxGeometry(2.05, 0.45, 1.5), -0.2, 1.38, 0), "#5f87b0"),
+  ];
+  for (const [x, z] of [[1.15, 0.8], [1.15, -0.8], [-1.15, 0.8], [-1.15, -0.8]]) {
+    const w = new THREE.CylinderGeometry(0.34, 0.34, 0.25, 12);
+    w.rotateX(Math.PI / 2);
+    parts.push(painted(at(w, x, 0.34, z), "#222428"));
+  }
+  return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+}
+
 /** Pieces modelled at real size (instance scale ≈ 1) with their own vertex colours. */
-export const SHAPED: ReadonlySet<PieceKind> = new Set(["lamp", "bench", "fountain", "pond", "boardStand"]);
+export const SHAPED: ReadonlySet<PieceKind> = new Set(["lamp", "bench", "fountain", "pond", "boardStand", "cross", "awning"]);
+/** Vertex-coloured pieces that still take a per-instance tint (the car body colour). */
+export const TINTED: ReadonlySet<PieceKind> = new Set(["car"]);
 /** Outlined on every tier. */
-export const OUTLINE_LARGE: ReadonlySet<PieceKind> = new Set(["block", "roofFlat", "roofGable", "canopy", "trunk", "column"]);
+export const OUTLINE_LARGE: ReadonlySet<PieceKind> = new Set(["block", "roofFlat", "roofGable", "canopy", "trunk", "column", "pediment", "hedge"]);
 /** Outlined only when the tier allows small-prop outlines. */
-export const OUTLINE_SMALL: ReadonlySet<PieceKind> = new Set(["awning", "sign", "balcony", "lamp", "bench", "boardStand", "fountain"]);
+export const OUTLINE_SMALL: ReadonlySet<PieceKind> = new Set(["awning", "sign", "balcony", "lamp", "bench", "boardStand", "fountain", "car", "roofUnit", "steps", "cross"]);
 
 const cache = new Map<PieceKind, THREE.BufferGeometry>();
 
@@ -117,6 +158,15 @@ export function pieceGeometry(kind: PieceKind): THREE.BufferGeometry {
       break;
     case "awning":
       g = awning();
+      break;
+    case "cross":
+      g = cross();
+      break;
+    case "pediment":
+      g = pediment();
+      break;
+    case "car":
+      g = car();
       break;
     case "lamp":
       g = lamp();

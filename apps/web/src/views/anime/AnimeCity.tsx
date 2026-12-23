@@ -71,20 +71,21 @@ function Sun({ frame, shadows, shadowMap }: { frame: DistrictFrame; shadows: boo
   }, [frame]);
   const { scene } = useThree();
   const sunDir = useMemo(() => new THREE.Vector3(), []);
-  // start the day in the district's late morning
-  const offset = useMemo(() => Math.atan2(frame.normal.x, frame.normal.z) - 0.5, [frame]);
+  // the sun's path passes over the district's latitude (high midday sun there); start mid-morning
+  const lat = useMemo(() => Math.asin(frame.normal.y), [frame]);
+  const offset = useMemo(() => Math.atan2(frame.normal.x, frame.normal.z) - 0.55, [frame]);
   useEffect(() => {
     scene.add(target);
     return () => void scene.remove(target);
   }, [scene, target]);
   useFrame(() => {
     const a = offset + ((Date.now() / 1000) % DAY_S) / DAY_S * Math.PI * 2;
-    sunDir.set(Math.sin(a), 0.35, Math.cos(a)).normalize();
+    sunDir.set(Math.cos(lat) * Math.sin(a), Math.sin(lat) + 0.25, Math.cos(lat) * Math.cos(a)).normalize();
     if (light.current) {
       light.current.position.copy(frame.origin).addScaledVector(sunDir, 400);
       light.current.target = target;
       const day = THREE.MathUtils.clamp(sunDir.dot(frame.normal) * 3 + 0.3, 0.15, 1);
-      light.current.intensity = 1.7 * day;
+      light.current.intensity = 2.0 * day;
     }
     // sky: blue up close in daylight, deep space when far away
     const far = THREE.MathUtils.smoothstep(planetCam.alt, 250, 1400);
@@ -192,7 +193,7 @@ export function AnimeCity() {
       >
         <PlanetCamera frame={frame} />
         <QualityDriver onTier={setTier} onStats={hud ? setStats : null} />
-        <hemisphereLight args={["#ffffff", "#b5d9a8", 0.9]} />
+        <hemisphereLight args={["#ffffff", "#f3ecdc", 1.25]} />
         <Sun frame={frame} shadows={settings.shadows} shadowMap={settings.shadowMap} />
         <Planet outlines={settings.outlines} />
         <group position={frame.origin} quaternion={frame.quaternion}>

@@ -74,7 +74,7 @@ export function elevationAt(dir: THREE.Vector3): number {
     const a = Math.acos(c);
     if (a > BLEND_ANGLE) continue;
     // the flat district plane n·p = R, reached along this direction, slightly below the ground
-    const plane = PLANET_RADIUS_M / Math.max(c, 1e-6) - PLANET_RADIUS_M - 0.3;
+    const plane = PLANET_RADIUS_M / Math.max(c, 1e-6) - PLANET_RADIUS_M - 0.08;
     if (a <= LEVEL_ANGLE) return plane;
     const t = (a - LEVEL_ANGLE) / (BLEND_ANGLE - LEVEL_ANGLE);
     const s = t * t * (3 - 2 * t);

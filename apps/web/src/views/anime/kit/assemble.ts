@@ -1,25 +1,38 @@
 /** Turns city.json into instance lists for each modular kit piece. Pure: no three.js here.
- * The same pieces are what agents will build with later, so a building is just a recipe. */
+ * The same pieces are what agents will build with later, so a building is just a recipe.
+ * Style follows the owner's reference: cream/white walls, blue glass, red/blue/orange roofs,
+ * framed windows, doors with steps, awnings, columns, roof units. */
 import type { CityMap } from "../../../store/world";
 import type { BuildingSpec, Layout } from "../../scene/layout";
 
 export const PIECE_KINDS = [
   "block",
   "windowBand",
+  "windowFrame",
+  "windowGlass",
+  "door",
+  "steps",
   "roofFlat",
   "roofGable",
+  "roofUnit",
   "awning",
   "sign",
+  "cross",
   "column",
+  "pediment",
   "balcony",
   "glassFloor",
+  "storefront",
   "canopy",
   "trunk",
+  "hedge",
+  "flowerBed",
   "lamp",
   "bench",
   "fountain",
   "pond",
   "boardStand",
+  "car",
 ] as const;
 export type PieceKind = (typeof PIECE_KINDS)[number];
 
@@ -35,30 +48,38 @@ export interface PieceInstance {
   building?: string;
 }
 
-export const STYLES = ["cafe", "library", "tower", "apartment", "house", "shop", "civic"] as const;
+export const STYLES = ["cafe", "library", "tower", "office", "hospital", "mall", "apartment", "house", "shop", "civic"] as const;
 export type BuildingStyle = (typeof STYLES)[number];
 
 const BODY: Record<BuildingStyle, string> = {
-  cafe: "#fff1df",
-  library: "#f0e2c4",
-  tower: "#9ec9f0",
-  apartment: "#b8ead6",
-  house: "#ffe9c7",
-  shop: "#d9d2ff",
-  civic: "#fff5c2",
+  cafe: "#c4553f",
+  library: "#f1e6cf",
+  tower: "#5d97dc",
+  office: "#5d97dc",
+  hospital: "#f7f5f0",
+  mall: "#f3e3c4",
+  apartment: "#f6efe2",
+  house: "#fbf3e4",
+  shop: "#e9e3f8",
+  civic: "#f4ead6",
 };
-const ROOF: Record<BuildingStyle, string> = {
-  cafe: "#d97a5f",
-  library: "#cdbb9a",
-  tower: "#cfe6ff",
-  apartment: "#8fd3c0",
-  house: "#e06d5e",
+const ROOF_FLAT: Record<BuildingStyle, string> = {
+  cafe: "#7d3a2c",
+  library: "#d8cbb0",
+  tower: "#cfd8e3",
+  office: "#cfd8e3",
+  hospital: "#d9dde3",
+  mall: "#c9c2b5",
+  apartment: "#c9c2b5",
+  house: "#e05a4f",
   shop: "#b9aef5",
-  civic: "#f0d98a",
+  civic: "#d8cbb0",
 };
-const WINDOW = "#a9d6f5";
-const WINDOW_LIT = "#ffe9a8";
+const HOUSE_ROOFS = ["#e05a4f", "#3d6fd6", "#f08a3c"];
+const GLASS = "#7fb4e6";
+const GLASS_LIT = "#ffe9a8";
 const CANOPY = ["#ffb7d0", "#7cc26a", "#8fd17a", "#ffc8dc", "#6fb85e"];
+const CARS = ["#e74c3c", "#f1c40f", "#3498db", "#ffffff", "#2ecc71", "#e67e22", "#9b59b6", "#34495e"];
 const FLOOR_H = 3.2;
 const GROUND_FLOOR_H = 3.6;
 
@@ -68,6 +89,9 @@ export function styleOf(b: BuildingSpec): BuildingStyle {
   if (b.place === "loc:library") return "library";
   const id = b.id.toLowerCase();
   if (id.includes("tower")) return "tower";
+  if (id.includes("office")) return "office";
+  if (id.includes("hospital")) return "hospital";
+  if (id.includes("mall")) return "mall";
   if (id.includes("flat") || id.includes("apartment")) return "apartment";
   if (id.includes("house")) return "house";
   if (id.includes("hall") || id.includes("civic")) return "civic";
@@ -91,6 +115,22 @@ function hash(i: number): number {
   return x - Math.floor(x);
 }
 
+interface Side {
+  ox: number; // offset of the face centre from the building centre
+  oz: number;
+  len: number; // face width
+  rot: number; // rotation so +z points out of the face
+}
+
+function sides(b: BuildingSpec): Side[] {
+  return [
+    { ox: 0, oz: b.d / 2, len: b.w, rot: 0 },
+    { ox: 0, oz: -b.d / 2, len: b.w, rot: Math.PI },
+    { ox: b.w / 2, oz: 0, len: b.d, rot: Math.PI / 2 },
+    { ox: -b.w / 2, oz: 0, len: b.d, rot: -Math.PI / 2 },
+  ];
+}
+
 export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, PieceInstance[]> {
   const out = Object.fromEntries(PIECE_KINDS.map((k) => [k, [] as PieceInstance[]])) as Record<
     PieceKind,
@@ -98,80 +138,122 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
   >;
   const add = (kind: PieceKind, p: PieceInstance) => out[kind].push(p);
   let seed = 1;
+  let houseNo = 0;
 
   for (const b of layout.buildings) {
     const style = styleOf(b);
-    const indoor = style === "cafe" || style === "library";
-    const base = indoor ? GROUND_FLOOR_H : 0;
+    const glassy = style === "office" || style === "tower";
+    const base = style === "cafe" || style === "library" ? GROUND_FLOOR_H : 0;
     const height = Math.max(b.h, base + FLOOR_H);
     const front = frontOf(map, b);
     const nx = Math.sin(front);
     const nz = Math.cos(front);
+    const half = Math.abs(nx) > 0.5 ? b.w / 2 : b.d / 2;
+    const across = Math.abs(nx) > 0.5 ? b.d : b.w;
+    const atFront = (out_: number, along = 0) => ({ x: b.x + nx * (half + out_) + nz * along, z: b.z + nz * (half + out_) - nx * along });
     const tag = { building: b.id };
 
-    if (indoor) {
-      add("glassFloor", { x: b.x, y: GROUND_FLOOR_H / 2, z: b.z, sx: b.w, sy: GROUND_FLOOR_H, sz: b.d, rotY: 0, color: "#cfe9f7", ...tag });
+    if (base > 0) {
+      add("glassFloor", { x: b.x, y: base / 2, z: b.z, sx: b.w, sy: base, sz: b.d, rotY: 0, color: "#cfe9f7", ...tag });
     }
     add("block", { x: b.x, y: base + (height - base) / 2, z: b.z, sx: b.w, sy: height - base, sz: b.d, rotY: 0, color: BODY[style], ...tag });
 
-    // window bands on all four sides (the camera can rotate to any side)
     const floors = Math.max(1, Math.floor((height - base) / FLOOR_H));
-    for (let f = 0; f < floors; f++) {
-      const y = base + 1.7 + f * FLOOR_H;
-      for (const [ox, oz, len, rot] of [
-        [0, b.d / 2 + 0.05, b.w, 0],
-        [0, -b.d / 2 - 0.05, b.w, 0],
-        [b.w / 2 + 0.05, 0, b.d, Math.PI / 2],
-        [-b.w / 2 - 0.05, 0, b.d, Math.PI / 2],
-      ] as const) {
-        const lit = hash(seed++) < 0.2;
-        add("windowBand", {
-          x: b.x + ox, y, z: b.z + oz, sx: len * 0.84, sy: 1.4, sz: 0.12, rotY: rot,
-          color: lit ? WINDOW_LIT : WINDOW, ...tag,
-        });
+    for (const s of sides(b)) {
+      for (let f = 0; f < floors; f++) {
+        const y = base + 1.8 + f * FLOOR_H;
+        if (glassy) {
+          // curtain wall: white floor bands over the blue glass body
+          add("windowBand", {
+            x: b.x + s.ox * 1.004, y: y + 1.35, z: b.z + s.oz * 1.004, sx: s.len * 1.01, sy: 0.22, sz: 0.1, rotY: s.rot,
+            color: "#f4f7fb", ...tag,
+          });
+          continue;
+        }
+        const n = Math.max(1, Math.floor(s.len / 2.6));
+        for (let i = 0; i < n; i++) {
+          const t = (i - (n - 1) / 2) * (s.len / n);
+          const isDoor = f === 0 && s.rot === front && Math.abs(t) < s.len / n / 2 && base === 0;
+          if (isDoor) continue; // the door goes here
+          const px = b.x + s.ox + Math.cos(s.rot) * t + Math.sin(s.rot) * 0.06;
+          const pz = b.z + s.oz - Math.sin(s.rot) * t + Math.cos(s.rot) * 0.06;
+          add("windowFrame", { x: px, y, z: pz, sx: 1.4, sy: 1.7, sz: 0.12, rotY: s.rot, color: "#ffffff", ...tag });
+          add("windowGlass", {
+            x: px + Math.sin(s.rot) * 0.04, y, z: pz + Math.cos(s.rot) * 0.04, sx: 1.1, sy: 1.4, sz: 0.1, rotY: s.rot,
+            color: hash(seed++) < 0.15 ? GLASS_LIT : GLASS, ...tag,
+          });
+        }
       }
-      if (style === "apartment") {
-        add("balcony", {
-          x: b.x + nx * (b.d / 2 + 0.5), y: y - 0.9, z: b.z + nz * (b.d / 2 + 0.5),
-          sx: b.w * 0.6, sy: 0.3, sz: 1.0, rotY: front, color: "#ffffff", ...tag,
-        });
+    }
+    if (style === "apartment") {
+      for (let f = 1; f < floors; f++) {
+        const p = atFront(0.5);
+        add("balcony", { x: p.x, y: f * FLOOR_H + 0.6, z: p.z, sx: across * 0.6, sy: 0.3, sz: 1.0, rotY: front, color: "#ffffff", ...tag });
       }
+    }
+
+    // door + steps on the front (not for buildings with a glass ground floor)
+    if (base === 0) {
+      const d = atFront(0.08);
+      add("door", { x: d.x, y: 1.15, z: d.z, sx: style === "mall" || glassy ? 2.4 : 1.4, sy: 2.3, sz: 0.15, rotY: front, color: glassy || style === "mall" ? "#9cc9ee" : "#8a5a3c", ...tag });
+      const st = atFront(0.45);
+      add("steps", { x: st.x, y: 0.12, z: st.z, sx: 2.6, sy: 0.24, sz: 0.9, rotY: front, color: "#e6ddd0", ...tag });
     }
 
     if (style === "house") {
-      add("roofGable", { x: b.x, y: height, z: b.z, sx: b.w + 0.6, sy: 2.4, sz: b.d + 0.6, rotY: 0, color: ROOF[style], ...tag });
+      add("roofGable", { x: b.x, y: height, z: b.z, sx: b.w + 0.8, sy: 2.6, sz: b.d + 0.8, rotY: 0, color: HOUSE_ROOFS[houseNo++ % HOUSE_ROOFS.length], ...tag });
+      // little garden hedge in front
+      const g = atFront(2.2);
+      add("hedge", { x: g.x, y: 0.45, z: g.z, sx: across * 0.9, sy: 0.9, sz: 0.6, rotY: front, color: "#5faf5a", ...tag });
     } else {
-      add("roofFlat", { x: b.x, y: height + 0.2, z: b.z, sx: b.w + 0.4, sy: 0.4, sz: b.d + 0.4, rotY: 0, color: ROOF[style], ...tag });
-    }
-
-    const half = Math.abs(nx) > 0.5 ? b.w / 2 : b.d / 2;
-    const across = Math.abs(nx) > 0.5 ? b.d : b.w;
-    if (style === "cafe") {
-      add("awning", {
-        x: b.x + nx * (half + 0.8), y: 3.1, z: b.z + nz * (half + 0.8),
-        sx: across * 0.8, sy: 0.25, sz: 1.6, rotY: front, color: "#ff7a7a", ...tag,
-      });
-      add("sign", {
-        x: b.x + nx * (half + 0.1), y: 4.3, z: b.z + nz * (half + 0.1),
-        sx: across * 0.5, sy: 0.9, sz: 0.15, rotY: front, color: "#3b2f4a", ...tag,
-      });
-    }
-    if (style === "library") {
-      for (let i = 0; i < 5; i++) {
-        const t = (i - 2) * (across * 0.18);
-        add("column", {
-          x: b.x + nx * (half + 0.6) + nz * t, y: GROUND_FLOOR_H / 2, z: b.z + nz * (half + 0.6) - nx * t,
-          sx: 0.5, sy: GROUND_FLOOR_H, sz: 0.5, rotY: 0, color: "#fffaf0", ...tag,
+      add("roofFlat", { x: b.x, y: height + 0.2, z: b.z, sx: b.w + 0.4, sy: 0.4, sz: b.d + 0.4, rotY: 0, color: ROOF_FLAT[style], ...tag });
+      const units = style === "office" || style === "tower" || style === "hospital" || style === "mall" ? 2 : 1;
+      for (let u = 0; u < units; u++) {
+        add("roofUnit", {
+          x: b.x + (u - (units - 1) / 2) * 3, y: height + 0.9, z: b.z - b.d * 0.15, sx: 1.8, sy: 1.1, sz: 1.4, rotY: 0, color: "#b8bec7", ...tag,
         });
       }
-      add("sign", {
-        x: b.x + nx * (half + 0.1), y: GROUND_FLOOR_H + 0.6, z: b.z + nz * (half + 0.1),
-        sx: across * 0.5, sy: 0.8, sz: 0.15, rotY: front, color: "#5b4636", ...tag,
-      });
+    }
+
+    if (style === "hospital") {
+      const c = atFront(0.12);
+      add("cross", { x: c.x, y: height - 1.6, z: c.z, sx: 1, sy: 1, sz: 1, rotY: front, color: "#ffffff", ...tag });
+      const cn = atFront(1.0); // white entrance canopy
+      add("balcony", { x: cn.x, y: 2.9, z: cn.z, sx: 3.6, sy: 0.2, sz: 1.8, rotY: front, color: "#ffffff", ...tag });
+    }
+    if (style === "mall") {
+      const sf = atFront(0.1);
+      add("storefront", { x: sf.x, y: 2.1, z: sf.z, sx: across * 0.86, sy: 3.6, sz: 0.14, rotY: front, color: "#9cc9ee", ...tag });
+      const aw = atFront(0.9);
+      add("awning", { x: aw.x, y: 4.2, z: aw.z, sx: across * 0.8, sy: 0.25, sz: 1.6, rotY: front, color: "#ffffff", ...tag });
+      const sg = atFront(0.12);
+      add("sign", { x: sg.x, y: height - 1.2, z: sg.z, sx: across * 0.4, sy: 1.0, sz: 0.15, rotY: front, color: "#e9874d", ...tag });
+    }
+    if (style === "cafe") {
+      const aw = atFront(0.8);
+      add("awning", { x: aw.x, y: 3.1, z: aw.z, sx: across * 0.8, sy: 0.25, sz: 1.6, rotY: front, color: "#ffffff", ...tag });
+      const sg = atFront(0.1);
+      add("sign", { x: sg.x, y: 4.3, z: sg.z, sx: across * 0.5, sy: 0.9, sz: 0.15, rotY: front, color: "#3b2f4a", ...tag });
+    }
+    if (style === "library" || style === "civic") {
+      const colH = style === "library" ? GROUND_FLOOR_H : 4.2;
+      for (let i = 0; i < 5; i++) {
+        const t = (i - 2) * (across * 0.18);
+        const p = atFront(0.7, t);
+        add("column", { x: p.x, y: colH / 2, z: p.z, sx: 0.55, sy: colH, sz: 0.55, rotY: 0, color: "#fffaf0", ...tag });
+      }
+      const pd = atFront(0.7);
+      add("pediment", { x: pd.x, y: colH, z: pd.z, sx: across * 0.86, sy: 1.6, sz: 1.4, rotY: front, color: "#fffaf0", ...tag });
+      const st = atFront(1.7);
+      add("steps", { x: st.x, y: 0.15, z: st.z, sx: across * 0.8, sy: 0.3, sz: 1.2, rotY: front, color: "#e6ddd0", ...tag });
+      if (style === "library") {
+        const sg = atFront(0.1);
+        add("sign", { x: sg.x, y: colH + 2.2, z: sg.z, sx: across * 0.5, sy: 0.8, sz: 0.15, rotY: front, color: "#5b4636", ...tag });
+      }
     }
   }
 
-  // trees: street trees from the layout, a little grove in the park, blossoms around the plaza
+  // trees: street trees from the layout, a grove in the park, blossoms around the plaza
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
   const anchor = (placeId: string) => {
     const p = map.places.find((pl) => pl.id === placeId);
@@ -188,16 +270,27 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
   const plaza = anchor("loc:plaza");
   if (plaza) {
     for (const [dx, dz] of [[-6.5, -6.5], [6.5, -6.5], [-6.5, 6.5]]) treeSpots.push([plaza.x + dx, plaza.z + dz]);
+    // flower beds around the fountain
+    for (const [dx, dz] of [[-4.5, 0], [4.5, 0], [0, -4.5], [0, 4.5]]) {
+      add("flowerBed", { x: plaza.x + dx, y: 0.2, z: plaza.z + dz, sx: 2.2, sy: 0.35, sz: 1.0, rotY: dz === 0 ? Math.PI / 2 : 0, color: "#ff8fb8" });
+    }
   }
-  treeSpots.forEach(([x, z], i) => {
-    const s = 0.85 + hash(i + 99) * 0.35;
-    add("trunk", { x, y: 1.2 * s, z, sx: 0.32, sy: 2.4 * s, sz: 0.32, rotY: 0, color: "#8a5a3c" });
-    add("canopy", { x, y: 3.6 * s, z, sx: 2.8 * s, sy: 2.5 * s, sz: 2.8 * s, rotY: hash(i) * 6.28, color: CANOPY[i % CANOPY.length] });
-  });
+  const inBuilding = (x: number, z: number) =>
+    layout.buildings.some((b) => Math.abs(x - b.x) < b.w / 2 + 0.8 && Math.abs(z - b.z) < b.d / 2 + 0.8);
+  treeSpots
+    .filter(([x, z]) => !inBuilding(x, z))
+    .forEach(([x, z], i) => {
+      const s = 0.85 + hash(i + 99) * 0.35;
+      add("trunk", { x, y: 1.2 * s, z, sx: 0.32, sy: 2.4 * s, sz: 0.32, rotY: 0, color: "#8a5a3c" });
+      add("canopy", { x, y: 3.6 * s, z, sx: 2.8 * s, sy: 2.5 * s, sz: 2.8 * s, rotY: hash(i) * 6.28, color: CANOPY[i % CANOPY.length] });
+    });
 
   for (const l of layout.lamps) {
     add("lamp", { x: l.x, y: 0, z: l.z, sx: 1, sy: 1, sz: 1, rotY: l.rot, color: "#3d4566" });
   }
+  layout.cars.forEach((c, i) => {
+    add("car", { x: c.x, y: 0, z: c.z, sx: 1, sy: 1, sz: 1, rotY: c.rot, color: CARS[i % CARS.length] });
+  });
 
   for (const o of map.objects) {
     const n = nodes.get(o.node);
@@ -213,8 +306,8 @@ export function assembleCity(map: CityMap, layout: Layout): Record<PieceKind, Pi
       });
     }
   }
-  if (plaza) add("fountain", { x: plaza.x + 4, y: 0, z: plaza.z + 4, sx: 1, sy: 1, sz: 1, rotY: 0, color: "#e9dfcf" });
-  if (park) add("pond", { x: park.x - 4.5, y: 0.03, z: park.z + 6, sx: 1, sy: 1, sz: 1, rotY: 0, color: "#7fd3ff" });
+  if (plaza) add("fountain", { x: plaza.x, y: 0, z: plaza.z, sx: 1.25, sy: 1.25, sz: 1.25, rotY: 0, color: "#e9dfcf" });
+  if (park) add("pond", { x: park.x - 4.5, y: 0.03, z: park.z + 6, sx: 1.2, sy: 1, sz: 1.2, rotY: 0, color: "#7fd3ff" });
 
   return out;
 }

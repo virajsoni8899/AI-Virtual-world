@@ -6,7 +6,7 @@ import type { Layout } from "../../scene/layout";
 import type { TierSettings } from "../quality";
 import { outlineMaterial, toonMaterial } from "../toon";
 import { PIECE_KINDS, assembleCity, type PieceInstance, type PieceKind } from "./assemble";
-import { OUTLINE_LARGE, OUTLINE_SMALL, SHAPED, pieceGeometry } from "./pieces";
+import { OUTLINE_LARGE, OUTLINE_SMALL, SHAPED, TINTED, pieceGeometry } from "./pieces";
 
 const OUTLINE_M = 0.09; // outline thickness in metres for unit pieces
 const tmp = new THREE.Object3D();
@@ -14,8 +14,9 @@ const col = new THREE.Color();
 
 function materialFor(kind: PieceKind): THREE.Material {
   if (kind === "glassFloor") return toonMaterial("#cfe9f7", { transparent: true, opacity: 0.35 });
-  if (kind === "windowBand") return toonMaterial("#ffffff", { emissive: "#29405a" });
-  if (SHAPED.has(kind)) return toonMaterial("#ffffff", { vertexColors: true });
+  if (kind === "windowBand") return toonMaterial("#ffffff");
+  if (kind === "windowGlass" || kind === "storefront") return toonMaterial("#ffffff", { emissive: "#1d3550" });
+  if (SHAPED.has(kind) || TINTED.has(kind)) return toonMaterial("#ffffff", { vertexColors: true });
   return toonMaterial("#ffffff");
 }
 

@@ -22,13 +22,41 @@ describe("assembleCity", () => {
     expect(byBuilding("awning", "bld:cafe").length).toBe(1);
     expect(byBuilding("sign", "bld:cafe").length).toBe(1);
     expect(byBuilding("column", "bld:library").length).toBeGreaterThanOrEqual(4);
+    expect(byBuilding("pediment", "bld:library").length).toBe(1);
+    expect(byBuilding("steps", "bld:library").length).toBe(1);
     expect(byBuilding("glassFloor", "bld:cafe").length).toBe(1); // agents inside stay visible
   });
 
-  it("gives the tower glass-blue colours and windows on every floor", () => {
-    const body = byBuilding("block", "bld:tower_east")[0];
-    expect(body.color.toLowerCase()).toBe("#9ec9f0");
-    expect(byBuilding("windowBand", "bld:tower_east").length).toBeGreaterThanOrEqual(5 * 4);
+  it("gives the hospital a red cross, framed windows and a door", () => {
+    expect(byBuilding("cross", "bld:hospital").length).toBe(1);
+    expect(byBuilding("windowFrame", "bld:hospital").length).toBeGreaterThanOrEqual(12);
+    expect(byBuilding("windowGlass", "bld:hospital").length).toBe(byBuilding("windowFrame", "bld:hospital").length);
+    expect(byBuilding("door", "bld:hospital").length).toBe(1);
+  });
+
+  it("gives the office tower a blue glass curtain wall with floor bands and roof units", () => {
+    const body = byBuilding("block", "bld:office")[0];
+    expect(body.color.toLowerCase()).toBe("#5d97dc");
+    expect(byBuilding("windowBand", "bld:office").length).toBeGreaterThanOrEqual(6 * 4);
+    expect(byBuilding("roofUnit", "bld:office").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("gives the mall a glass storefront and a striped awning", () => {
+    expect(byBuilding("storefront", "bld:mall").length).toBe(1);
+    expect(byBuilding("awning", "bld:mall").length).toBe(1);
+  });
+
+  it("gives houses coloured gable roofs and garden hedges", () => {
+    const houses = layout.buildings.filter((b) => b.style === "house");
+    expect(houses.length).toBeGreaterThanOrEqual(6);
+    const roofColours = new Set(houses.map((h) => byBuilding("roofGable", h.id)[0].color));
+    expect(roofColours.size).toBeGreaterThanOrEqual(3); // red, blue and orange roofs
+    expect(kit.hedge.length).toBeGreaterThanOrEqual(houses.length);
+  });
+
+  it("parks cars along the streets and plants flower beds", () => {
+    expect(kit.car.length).toBeGreaterThanOrEqual(6);
+    expect(kit.flowerBed.length).toBeGreaterThanOrEqual(4);
   });
 
   it("uses an explicit style when city.json has one", () => {
@@ -77,6 +105,6 @@ describe("assembleCity", () => {
   });
 
   it("stays within the draw-call budget of kinds", () => {
-    expect(PIECE_KINDS.length).toBeLessThanOrEqual(16);
+    expect(PIECE_KINDS.length).toBeLessThanOrEqual(28); // one draw call per kind (+ outlines)
   });
 });

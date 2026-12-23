@@ -71,6 +71,9 @@ export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
     if (pn) squares.push(flatRect(pn.x, pn.z, 15, 15, 0, 0.08));
     const sn = at(square?.anchor);
     const squareGeo = sn ? flatRect(sn.x, sn.z, 12, 12, 0, 0.08) : null;
+    const plotPlace = map.places.find((p) => p.id.startsWith("loc:plot"));
+    const pl = at(plotPlace?.anchor);
+    const plotGeo = pl ? flatRect(pl.x, pl.z, 12, 12, 0, 0.05) : null;
     const kn = at(park?.anchor);
     const parkGeo = kn ? flatRect(kn.x, kn.z, 15, 15, 0, 0.01) : null;
     return {
@@ -80,12 +83,14 @@ export function Ground({ map, layout }: { map: CityMap; layout: Layout }) {
       plaza: merged(squares),
       square: squareGeo,
       park: parkGeo,
+      plot: plotGeo,
     };
   }, [map, layout]);
 
   return (
     <group>
-      <mesh geometry={geo.ground} material={toonMaterial(PALETTE.grass)} receiveShadow />
+      {/* no flat ground plate: the planet's levelled terrain is the grass (no square edges) */}
+      {geo.plot && <mesh geometry={geo.plot} material={toonMaterial("#c9a27a")} receiveShadow />}
       {geo.park && <mesh geometry={geo.park} material={toonMaterial(PALETTE.grassPark)} receiveShadow />}
       {geo.asphalt && <mesh geometry={geo.asphalt} material={toonMaterial(PALETTE.road)} receiveShadow />}
       {geo.pave && <mesh geometry={geo.pave} material={toonMaterial(PALETTE.pavement)} receiveShadow />}

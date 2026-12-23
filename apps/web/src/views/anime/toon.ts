@@ -19,7 +19,7 @@ let gradient: THREE.DataTexture | null = null;
 /** Three flat light steps: shadow, mid, lit. Nearest filtering keeps the bands crisp. */
 export function toonGradient(): THREE.DataTexture {
   if (gradient) return gradient;
-  const steps = new Uint8Array([110, 110, 110, 255, 190, 190, 190, 255, 255, 255, 255, 255]);
+  const steps = new Uint8Array([165, 165, 165, 255, 215, 215, 215, 255, 255, 255, 255, 255]); // soft, bright cel bands
   gradient = new THREE.DataTexture(steps, 3, 1, THREE.RGBAFormat);
   gradient.minFilter = THREE.NearestFilter;
   gradient.magFilter = THREE.NearestFilter;

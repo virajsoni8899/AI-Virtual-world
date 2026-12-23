@@ -128,54 +128,74 @@
    "z": 40
   },
   {
+   "id": "node:hospital_in",
+   "x": -10,
+   "z": -10
+  },
+  {
+   "id": "node:office_in",
+   "x": 10,
+   "z": -10
+  },
+  {
+   "id": "node:mall_in",
+   "x": 10,
+   "z": 10
+  },
+  {
+   "id": "node:square_c",
+   "x": -10,
+   "z": 10
+  },
+  {
+   "id": "node:square_wb",
+   "x": -10,
+   "z": 14
+  },
+  {
+   "id": "node:library_in",
+   "x": 30,
+   "z": -10
+  },
+  {
+   "id": "node:library_shelf",
+   "x": 33,
+   "z": -13
+  },
+  {
+   "id": "node:cafe_in",
+   "x": 30,
+   "z": 10
+  },
+  {
+   "id": "node:park_c",
+   "x": -30,
+   "z": 10
+  },
+  {
+   "id": "node:park_bench_1",
+   "x": -36,
+   "z": 6
+  },
+  {
+   "id": "node:park_bench_2",
+   "x": -24,
+   "z": 6
+  },
+  {
+   "id": "node:park_bench_3",
+   "x": -30,
+   "z": 17
+  },
+  {
    "id": "node:plaza_board",
    "x": 0,
    "z": -6
   },
   {
-   "id": "node:cafe_in",
-   "x": 30,
-   "z": -30
-  },
-  {
-   "id": "node:library_in",
-   "x": -30,
-   "z": -30
-  },
-  {
-   "id": "node:library_shelf",
-   "x": -34,
-   "z": -34
-  },
-  {
-   "id": "node:park_c",
-   "x": -30,
-   "z": 30
-  },
-  {
-   "id": "node:park_bench_1",
-   "x": -36,
-   "z": 26
-  },
-  {
-   "id": "node:park_bench_2",
-   "x": -24,
-   "z": 26
-  },
-  {
-   "id": "node:park_bench_3",
-   "x": -30,
-   "z": 37
-  },
-  {
-   "id": "node:square_c",
+   "id": "node:plot_a",
    "x": 30,
    "z": 30
-  },
-  {
-   "id": "node:square_wb",
-   "x": 30,
-   "z": 35
   }
  ],
  "edges": [
@@ -341,14 +361,26 @@
   ],
   [
    "node:st_0_0",
-   "node:plaza_board"
+   "node:hospital_in"
   ],
   [
-   "node:st_20_m20",
-   "node:cafe_in"
+   "node:st_0_0",
+   "node:office_in"
   ],
   [
-   "node:st_m20_m20",
+   "node:st_0_0",
+   "node:mall_in"
+  ],
+  [
+   "node:st_0_0",
+   "node:square_c"
+  ],
+  [
+   "node:square_c",
+   "node:square_wb"
+  ],
+  [
+   "node:st_20_0",
    "node:library_in"
   ],
   [
@@ -356,7 +388,11 @@
    "node:library_shelf"
   ],
   [
-   "node:st_m20_20",
+   "node:st_20_0",
+   "node:cafe_in"
+  ],
+  [
+   "node:st_m20_0",
    "node:park_c"
   ],
   [
@@ -372,34 +408,55 @@
    "node:park_bench_3"
   ],
   [
-   "node:st_20_20",
-   "node:square_c"
+   "node:st_0_0",
+   "node:plaza_board"
   ],
   [
-   "node:square_c",
-   "node:square_wb"
+   "node:st_20_20",
+   "node:plot_a"
   ]
  ],
  "places": [
   {
    "id": "loc:plaza",
    "name": "Central Plaza",
-   "description": "An open square with a fountain and a notice board.",
+   "description": "A wide square with a big fountain and a notice board.",
    "anchor": "node:st_0_0",
    "indoor": false
   },
   {
-   "id": "loc:cafe",
-   "name": "Café",
-   "description": "A small café with a few tables and seats by the window.",
-   "anchor": "node:cafe_in",
+   "id": "loc:hospital",
+   "name": "City Hospital",
+   "description": "A clean white hospital with a red cross over the door.",
+   "anchor": "node:hospital_in",
+   "indoor": true
+  },
+  {
+   "id": "loc:office",
+   "name": "Office Building",
+   "description": "A tall glass office tower.",
+   "anchor": "node:office_in",
+   "indoor": true
+  },
+  {
+   "id": "loc:mall",
+   "name": "City Mall",
+   "description": "A busy mall with a striped awning and big windows.",
+   "anchor": "node:mall_in",
    "indoor": true
   },
   {
    "id": "loc:library",
    "name": "Library",
-   "description": "A quiet library with tall shelves of public-domain books.",
+   "description": "A columned library full of public-domain books.",
    "anchor": "node:library_in",
+   "indoor": true
+  },
+  {
+   "id": "loc:cafe",
+   "name": "Café",
+   "description": "A cosy red-brick café with a striped awning.",
+   "anchor": "node:cafe_in",
    "indoor": true
   },
   {
@@ -415,87 +472,174 @@
    "description": "A small square with a big public whiteboard.",
    "anchor": "node:square_c",
    "indoor": false
+  },
+  {
+   "id": "loc:plot_a",
+   "name": "Empty Plot",
+   "description": "An empty plot of land, ready for something new.",
+   "anchor": "node:plot_a",
+   "indoor": false
   }
  ],
  "buildings": [
   {
-   "id": "bld:cafe",
-   "place": "loc:cafe",
-   "x": 30,
-   "z": -30,
-   "w": 14,
-   "d": 12,
-   "h": 6,
-   "style": "cafe"
+   "id": "bld:hospital",
+   "place": "loc:hospital",
+   "x": -10,
+   "z": -10,
+   "w": 11.5,
+   "d": 10,
+   "h": 9,
+   "style": "hospital"
+  },
+  {
+   "id": "bld:office",
+   "place": "loc:office",
+   "x": 10,
+   "z": -10,
+   "w": 10,
+   "d": 10,
+   "h": 22,
+   "style": "office"
+  },
+  {
+   "id": "bld:mall",
+   "place": "loc:mall",
+   "x": 10,
+   "z": 10,
+   "w": 11.5,
+   "d": 11,
+   "h": 8,
+   "style": "mall"
   },
   {
    "id": "bld:library",
    "place": "loc:library",
-   "x": -30,
-   "z": -30,
-   "w": 16,
-   "d": 14,
-   "h": 9,
+   "x": 30,
+   "z": -10,
+   "w": 11.5,
+   "d": 10,
+   "h": 8,
    "style": "library"
   },
   {
-   "id": "bld:tower_east",
-   "place": null,
+   "id": "bld:cafe",
+   "place": "loc:cafe",
    "x": 30,
    "z": 10,
-   "w": 12,
-   "d": 12,
-   "h": 18,
-   "style": "tower"
+   "w": 10,
+   "d": 9,
+   "h": 6.5,
+   "style": "cafe"
   },
   {
-   "id": "bld:flats_west",
-   "place": null,
-   "x": -30,
-   "z": -10,
-   "w": 12,
-   "d": 10,
-   "h": 12,
-   "style": "apartment"
-  },
-  {
-   "id": "bld:hall_south",
+   "id": "bld:townhall",
    "place": null,
    "x": -10,
-   "z": 30,
-   "w": 14,
+   "z": -30,
+   "w": 11,
    "d": 10,
-   "h": 8,
+   "h": 11,
    "style": "civic"
   },
   {
-   "id": "bld:shop_north",
+   "id": "bld:office_2",
    "place": null,
    "x": 10,
    "z": -30,
-   "w": 12,
-   "d": 10,
+   "w": 9,
+   "d": 9,
+   "h": 16,
+   "style": "office"
+  },
+  {
+   "id": "bld:shop_ne",
+   "place": null,
+   "x": 30,
+   "z": -30,
+   "w": 10,
+   "d": 9,
    "h": 7,
    "style": "shop"
   },
   {
-   "id": "bld:studio_east",
-   "place": null,
-   "x": 30,
-   "z": -10,
-   "w": 10,
-   "d": 10,
-   "h": 10,
-   "style": "shop"
-  },
-  {
-   "id": "bld:house_west",
+   "id": "bld:flats_nw",
    "place": null,
    "x": -30,
-   "z": 10,
+   "z": -30,
    "w": 10,
    "d": 9,
-   "h": 6,
+   "h": 13,
+   "style": "apartment"
+  },
+  {
+   "id": "bld:flats_w",
+   "place": null,
+   "x": -30,
+   "z": -10,
+   "w": 10,
+   "d": 9,
+   "h": 10,
+   "style": "apartment"
+  },
+  {
+   "id": "bld:house_m30_0",
+   "place": null,
+   "x": -34.2,
+   "z": 30,
+   "w": 6.5,
+   "d": 7,
+   "h": 5,
+   "style": "house"
+  },
+  {
+   "id": "bld:house_m30_1",
+   "place": null,
+   "x": -25.8,
+   "z": 30,
+   "w": 6.5,
+   "d": 7,
+   "h": 5,
+   "style": "house"
+  },
+  {
+   "id": "bld:house_m10_0",
+   "place": null,
+   "x": -14.2,
+   "z": 30,
+   "w": 6.5,
+   "d": 7,
+   "h": 5,
+   "style": "house"
+  },
+  {
+   "id": "bld:house_m10_1",
+   "place": null,
+   "x": -5.8,
+   "z": 30,
+   "w": 6.5,
+   "d": 7,
+   "h": 5,
+   "style": "house"
+  },
+  {
+   "id": "bld:house_10_0",
+   "place": null,
+   "x": 5.8,
+   "z": 30,
+   "w": 6.5,
+   "d": 7,
+   "h": 5,
+   "style": "house"
+  },
+  {
+   "id": "bld:house_10_1",
+   "place": null,
+   "x": 14.2,
+   "z": 30,
+   "w": 6.5,
+   "d": 7,
+   "h": 5,
    "style": "house"
   }
  ],
