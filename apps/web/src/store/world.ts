@@ -46,7 +46,7 @@ export interface CityMap {
   nodes: { id: string; x: number; z: number }[];
   edges: [string, string][];
   places: { id: string; name: string; description: string; anchor: string; indoor: boolean }[];
-  buildings: { id: string; place: string | null; x: number; z: number; w: number; d: number; h: number }[];
+  buildings: { id: string; place: string | null; x: number; z: number; w: number; d: number; h: number; style?: string }[];
   objects: { id: string; kind: string; name: string; node: string; verbs: string[] }[];
 }
 

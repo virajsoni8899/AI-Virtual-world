@@ -425,7 +425,8 @@
    "z": -30,
    "w": 14,
    "d": 12,
-   "h": 6
+   "h": 6,
+   "style": "cafe"
   },
   {
    "id": "bld:library",
@@ -434,7 +435,8 @@
    "z": -30,
    "w": 16,
    "d": 14,
-   "h": 9
+   "h": 9,
+   "style": "library"
   },
   {
    "id": "bld:tower_east",
@@ -443,7 +445,8 @@
    "z": 10,
    "w": 12,
    "d": 12,
-   "h": 18
+   "h": 18,
+   "style": "tower"
   },
   {
    "id": "bld:flats_west",
@@ -452,7 +455,8 @@
    "z": -10,
    "w": 12,
    "d": 10,
-   "h": 12
+   "h": 12,
+   "style": "apartment"
   },
   {
    "id": "bld:hall_south",
@@ -461,7 +465,8 @@
    "z": 30,
    "w": 14,
    "d": 10,
-   "h": 8
+   "h": 8,
+   "style": "civic"
   },
   {
    "id": "bld:shop_north",
@@ -470,7 +475,8 @@
    "z": -30,
    "w": 12,
    "d": 10,
-   "h": 7
+   "h": 7,
+   "style": "shop"
   },
   {
    "id": "bld:studio_east",
@@ -479,7 +485,8 @@
    "z": -10,
    "w": 10,
    "d": 10,
-   "h": 10
+   "h": 10,
+   "style": "shop"
   },
   {
    "id": "bld:house_west",
@@ -488,7 +495,8 @@
    "z": 10,
    "w": 10,
    "d": 9,
-   "h": 6
+   "h": 6,
+   "style": "house"
   }
  ],
  "objects": [

@@ -29,6 +29,7 @@ export interface BuildingSpec {
   w: number;
   d: number;
   h: number;
+  style?: string;
 }
 
 export interface Layout {

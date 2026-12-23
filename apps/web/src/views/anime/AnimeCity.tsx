@@ -6,6 +6,7 @@ import { buildLayout } from "../scene/layout";
 import { Character } from "../scene/Character";
 import { Ground } from "./Ground";
 import { IsoCamera } from "./IsoCamera";
+import { KitCity } from "./kit/KitCity";
 import { QualityController, TIERS, type Tier } from "./quality";
 import { SkyBackdrop } from "./SkyBackdrop";
 
@@ -93,6 +94,7 @@ export function AnimeCity() {
           shadow-bias={-0.0005}
         />
         <Ground map={map} layout={layout} />
+        <KitCity map={map} layout={layout} tier={settings} />
         {Object.values(agents).map((a) => (
           <Character key={a.id} agent={a} selected={a.id === selected} onSelect={setSelected} />
         ))}
