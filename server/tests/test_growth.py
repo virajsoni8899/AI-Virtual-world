@@ -13,7 +13,7 @@ from agentworld_server.persistence.memory import MemoryStore
 from agentworld_server.world import growth
 from agentworld_server.world.city import City, load_city, parse_city
 from agentworld_server.world.graph import WalkGraph
-from agentworld_server.world.growth import KINDS, MAX_CELL, MIN_CELL
+from agentworld_server.world.growth import KINDS
 from agentworld_server.world.sim import Intent, TickResult, World, WorldEvent
 
 A = "agt_A"
@@ -163,8 +163,8 @@ def test_no_building_without_a_plot_money_or_a_proper_name(city: City) -> None:
     assert code(A, kind="garden") == "OUT_OF_RANGE"  # taken
 
 
-@pytest.mark.parametrize("side", ["n", "e", "s", "w"])
-def test_the_city_grows_by_a_block(city: City, side: str) -> None:
+@pytest.mark.parametrize("side", ["n", "e", "w"])
+def test_the_city_grows_onto_new_land(city: City, side: str) -> None:
     s = Sim(city)
     before = copy.deepcopy(city.raw)
     s.join(A, "Maya", HALL)
@@ -174,12 +174,9 @@ def test_the_city_grows_by_a_block(city: City, side: str) -> None:
     s.join(B, "Theo", "loc:plaza")
     s.labour(B, spot)
     after = s.w.city.raw
-    assert len(after["blocks"]) == len(before["blocks"]) + 1
-    assert len(after["roads"]["edges"]) == len(before["roads"]["edges"]) + 3
-    assert len(after["roads"]["nodes"]) == len(before["roads"]["nodes"]) + 2
-    assert after["size_m"] == before["size_m"] + 80
+    assert len(after["opened"]) == 1
     x, z = next((n["x"], n["z"]) for n in after["nodes"] if n["id"] == f"node:{spot[4:]}")
-    assert {"n": z < -140, "s": z > 140, "w": x < -140, "e": x > 140}[side]
+    assert {"n": z < -80, "w": x < -80, "e": x > 80}[side]
     # everyone can walk to the new plot, and someone can build on it
     s.go(B, spot)
     assert spot in s.w.observe(B)["building"]["plots"]
@@ -190,24 +187,51 @@ def test_the_city_grows_by_a_block(city: City, side: str) -> None:
 
 
 def _sound(city: City) -> None:
-    """Every place can be reached; roads and crossings are not doubled up."""
+    """Every place can be reached, and no walkway is there twice."""
     reach = WalkGraph(city).distances({city.places["loc:plaza"].anchor: 0.0})
     assert all(p.anchor in reach for p in city.places.values())
-    for name in ("edges", "crossings"):
-        pairs = [frozenset(e) for e in city.raw["roads"][name]]
-        assert len(pairs) == len(set(pairs))
     walks = [frozenset(e) for e in city.raw["edges"]]
     assert len(walks) == len(set(walks))
 
 
-def test_it_can_grow_until_the_level_ground_is_used_up(city: City) -> None:
+def test_it_can_grow_until_the_prepared_land_is_used_up(city: City) -> None:
     raw = city.raw
-    total = (MAX_CELL - MIN_CELL + 1) ** 2
-    while (cell := growth.next_cell(raw, None)) is not None:
-        raw = growth.start_street(raw, cell, "Maya")
-        raw = growth.finish(raw, raw["sites"][0]["id"])
-    assert len(raw["blocks"]) == total
-    _sound(parse_city(raw))
+    total = len(raw["expansions"])
+    assert total >= 12
+    for n in range(total):
+        grown = growth.start_street(raw, None, "Maya")
+        assert grown is not None
+        site = grown["sites"][0]
+        assert site["place"] not in growth.plots(grown)
+        raw = growth.finish(grown, site["id"])
+        assert site["place"] in growth.plots(raw)
+        assert len(raw["opened"]) == n + 1
+        _sound(parse_city(raw))
+    assert not growth.can_grow(raw)
+    assert growth.start_street(raw, None, "Maya") is None
+
+
+def test_two_builders_never_get_the_same_land(city: City) -> None:
+    one = growth.start_street(city.raw, "w", "Maya")
+    assert one is not None
+    two = growth.start_street(one, "w", "Theo")
+    assert two is not None
+    a, b = two["sites"]
+    assert a["expansion"] != b["expansion"] and a["x"] < 0 and b["x"] < 0
+
+
+def test_a_street_without_room_is_refused_and_costs_nothing(city: City) -> None:
+    s = Sim(city)
+    s.join(A, "Maya", HALL)
+    r = s.act(A, "build", kind="street", side="s")  # that way lies the sea
+    assert (r.acks[0].status, r.acks[0].code) == ("rejected", "INVALID_PARAMS")
+    raw = {**city.raw, "opened": [e["id"] for e in city.raw["expansions"]]}
+    s = Sim(parse_city(raw))
+    s.join(A, "Maya", HALL)
+    assert "street" not in s.w.observe(A)["building"]["costs"]
+    r = s.act(A, "build", kind="street")
+    assert (r.acks[0].status, r.acks[0].code) == ("rejected", "INVALID_PARAMS")
+    assert s.money(A) == 500
 
 
 def test_every_kind_builds_a_sound_city(city: City) -> None:

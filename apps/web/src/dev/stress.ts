@@ -1,37 +1,35 @@
-/** Dev-only load test: `/?stress=50` adds 50 fake agents that walk around the plaza, so the frame
- * rate and draw calls can be measured against the budget (press F for the readout). */
+/** Dev-only load test: `/?stress=50` adds 50 fake agents that walk the streets, so the frame rate
+ * and draw calls can be measured against the budget (press F for the readout). */
 import { useWorld, type WireEvent } from "../store/world";
 
 export function startStress(count: number): () => void {
-  const store = useWorld.getState();
   let seq = 1_000_000;
-  const ids = Array.from({ length: count }, (_, i) => `agt_STRESS${String(i).padStart(4, "0")}`);
-  ids.forEach((id, i) => {
-    const e: WireEvent = {
-      type: "event", seq: ++seq, at: "", event: "agent_joined",
-      data: { agent: id, name: `bot${i}`, x: (i % 10) * 3 - 15, z: Math.floor(i / 10) * 3 - 8 },
-    };
-    store.applyEvent(e);
-  });
+  const at = new Map<string, string>(); // the street corner each one is at or walking to
+  const send = (event: string, data: Record<string, unknown>) =>
+    useWorld.getState().applyEvent({ type: "event", seq: ++seq, at: "", event, data } as WireEvent);
   const timer = setInterval(() => {
-    const s = useWorld.getState();
-    for (const id of ids) {
-      const a = s.agents[id];
-      if (!a || a.activity === "walking" || Math.random() > 0.3) continue;
-      const tx = (Math.random() - 0.5) * 60;
-      const tz = (Math.random() - 0.5) * 60;
-      const dist = Math.hypot(tx - a.x, tz - a.z);
-      s.applyEvent({
-        type: "event", seq: ++seq, at: "", event: "move_started",
-        data: { agent: id, path: [[a.x, a.z], [tx, tz]], eta_s: dist / 1.4 },
-      });
-      setTimeout(() => {
-        useWorld.getState().applyEvent({
-          type: "event", seq: ++seq, at: "", event: "arrived",
-          data: { agent: id, x: tx, z: tz, place: null },
-        });
-      }, (dist / 1.4) * 1000);
+    const { map, agents } = useWorld.getState();
+    if (!map) return;
+    const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+    for (let i = 0; i < count; i++) {
+      const id = `agt_STRESS${String(i).padStart(4, "0")}`;
+      if (!agents[id]) {
+        const n = map.nodes[(i * 37) % map.nodes.length];
+        at.set(id, n.id);
+        send("agent_joined", { agent: id, name: `bot${i}`, x: n.x, z: n.z });
+        continue;
+      }
+      if (agents[id].activity === "walking" || Math.random() > 0.6) continue;
+      const here = at.get(id)!;
+      const next = map.edges.filter((e) => e.includes(here)).map(([a, b]) => (a === here ? b : a));
+      if (!next.length) continue;
+      const to = next[Math.floor(Math.random() * next.length)];
+      const [p, q] = [nodes.get(here)!, nodes.get(to)!];
+      const eta_s = Math.hypot(q.x - p.x, q.z - p.z) / 1.4;
+      at.set(id, to);
+      send("move_started", { agent: id, path: [[p.x, p.z], [q.x, q.z]], eta_s });
+      setTimeout(() => send("arrived", { agent: id, x: q.x, z: q.z, place: null }), eta_s * 1000);
     }
-  }, 2000);
+  }, 1500);
   return () => clearInterval(timer);
 }

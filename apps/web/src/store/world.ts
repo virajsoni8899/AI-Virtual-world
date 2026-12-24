@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Tier } from "../views/anime/quality";
+import type { Tier } from "../views/world/quality";
 
 export type Pt = [number, number];
 
@@ -69,13 +69,14 @@ export interface CityMap {
   jobs?: { id: string; title: string; place: string; pay: number; shift_s: number; slots: number }[];
   buildings: { id: string; place: string | null; x: number; z: number; w: number; d: number; h: number; style?: string; front?: string }[];
   objects: { id: string; kind: string; name: string; node: string; verbs: string[] }[];
-  /** Streets for cars; people walk on `nodes`/`edges`. */
-  roads?: RoadMap;
-  /** Scenery with a position: fountain, pond, field, plot, parked cars. */
+  /** Scenery with a position: fountain, pond, field, plot. */
   features?: { kind: string; x: number; z: number; scale?: number; w?: number; d?: number }[];
   zones?: { name: string; x: number; z: number }[];
-  /** Grid cells that belong to the city; the rest is countryside. */
-  blocks?: [number, number][];
+  /** The ground the town stands on: middles of its paved blocks, and bridges over the canal. */
+  land?: { kind: string; blocks: [number, number][]; bridges: { x: number; z: number }[] };
+  /** Land agents can still open with a new street, and the ids of those already opened. */
+  expansions?: { id: string; side: string; x: number; z: number }[];
+  opened?: string[];
   sites?: Site[];
 }
 
@@ -93,14 +94,6 @@ export interface Site {
   w?: number;
   d?: number;
   h?: number;
-}
-
-export interface RoadMap {
-  width: number;
-  pavement: number;
-  nodes: { id: string; x: number; z: number }[];
-  edges: [string, string][];
-  crossings: [string, string][]; // pairs of walk nodes on either side of a street
 }
 
 export interface FeedItem {
@@ -151,7 +144,7 @@ interface WorldState {
   /** How far along each building site is, 0..1. */
   sites: Record<string, number>;
   selected: string | null;
-  yawIndex: number; // 2.5D view: 0..3 (45°, 135°, 225°, 315°)
+  yawIndex: number; // turns of the view, 0..3 and round again
   quality: Tier | "auto";
   reset: () => void;
   rotate: (dir: 1 | -1) => void;

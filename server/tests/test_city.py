@@ -1,4 +1,5 @@
 import copy
+import math
 from pathlib import Path
 
 import pytest
@@ -73,29 +74,36 @@ def _pos(city, node):  # type: ignore[no-untyped-def]
 
 def test_repo_city_is_a_big_city() -> None:
     city = load_city(REPO_CITY)
-    assert city.raw["size_m"] >= 280
+    assert city.raw["size_m"] >= 240
     assert len(city.buildings) >= 60
     assert len(city.places) >= 15
 
 
-def test_people_enter_the_road_only_on_crossings() -> None:
+def _canal_x(z: float) -> float:
+    return -4 * math.sin(z * 0.05)
+
+
+def test_people_cross_the_canal_only_on_bridges() -> None:
     city = load_city(REPO_CITY)
-    roads = city.raw["roads"]
-    half = roads["width"] / 2
-    rn = {n["id"]: (n["x"], n["z"]) for n in roads["nodes"]}
-    crossings = {tuple(sorted(c)) for c in roads["crossings"]}
-    assert crossings
+    bridges = city.raw["land"]["bridges"]
+    crossed = set()
     for a, b in city.edges:
-        for r1, r2 in roads["edges"]:
-            (x1, z1), (x2, z2) = rn[r1], rn[r2]
-            rect = (
-                min(x1, x2) - half,
-                max(x1, x2) + half,
-                min(z1, z2) - half,
-                max(z1, z2) + half,
-            )
-            if _segment_hits_rect(_pos(city, a), _pos(city, b), *rect):
-                assert tuple(sorted((a, b))) in crossings, (a, b)
+        (x1, z1), (x2, z2) = _pos(city, a), _pos(city, b)
+        for i in range(41):
+            x, z = x1 + (x2 - x1) * i / 40, z1 + (z2 - z1) * i / 40
+            if abs(x - _canal_x(z)) < 7:
+                near = [k["z"] for k in bridges if abs(k["z"] - z) < 1.5]
+                assert near, (a, b)
+                crossed.add(near[0])
+    assert len(crossed) == len(bridges) >= 4
+
+
+def test_public_places_are_a_fair_walk_apart() -> None:
+    city = load_city(REPO_CITY)
+    g = WalkGraph(city)
+    public = [p.anchor for p in city.places.values() if p.id.startswith("loc:")]
+    walks = [d for a in public for n, d in g.distances({a: 0.0}).items() if n in public and n != a]
+    assert sum(walks) / len(walks) <= 208
 
 
 def test_people_go_through_walls_only_at_their_door() -> None:
@@ -113,16 +121,16 @@ def test_people_go_through_walls_only_at_their_door() -> None:
                 assert city.places[bld.place].anchor in (a, b), (a, b, bld.id)
 
 
-def test_buildings_do_not_overlap_or_stand_on_roads() -> None:
+def test_buildings_do_not_overlap_or_stand_in_water() -> None:
     city = load_city(REPO_CITY)
     bs = city.buildings
     for i, p in enumerate(bs):
         for q in bs[i + 1 :]:
             apart = abs(p.x - q.x) >= (p.w + q.w) / 2 or abs(p.z - q.z) >= (p.d + q.d) / 2
             assert apart, (p.id, q.id)
-    for p in bs:  # blocks are 40 m apart; pavements end 13.5 m from the middle of a block
-        cx, cz = round(p.x / 40) * 40, round(p.z / 40) * 40
-        assert abs(p.x - cx) + p.w / 2 <= 13.5 and abs(p.z - cz) + p.d / 2 <= 13.5, p.id
+    for p in bs:
+        assert abs(p.x - _canal_x(p.z)) - p.w / 2 > 7, p.id
+        assert p.z + p.d / 2 < 28 + 9 * math.sin(p.x * 0.045), p.id
 
 
 def test_whole_walk_network_is_connected() -> None:
@@ -130,15 +138,3 @@ def test_whole_walk_network_is_connected() -> None:
     g = WalkGraph(city)
     start = city.places["loc:plaza"].anchor
     assert set(g.distances({start: 0.0})) == set(city.nodes)
-
-
-def test_rejects_bad_roads(tmp_path: Path) -> None:
-    data = copy.deepcopy(TINY_CITY)
-    data["roads"] = {
-        "width": 7,
-        "nodes": [{"id": "road:a", "x": 0, "z": 0}],
-        "edges": [["road:a", "road:zzz"]],
-        "crossings": [],
-    }
-    with pytest.raises(CityError, match="road:zzz"):
-        load_city(write_city(tmp_path, data))

@@ -447,7 +447,7 @@ class World:
         raw = self.city.raw
         costs = {k: v.cost for k, v in growth.KINDS.items()}
         street_at = raw.get("expand_at")
-        if street_at is None or growth.next_cell(raw, None) is None:
+        if street_at is None or not growth.can_grow(raw):
             street_at = None
             del costs["street"]
         return {
@@ -713,10 +713,10 @@ class World:
             side = params.get("side")
             if side is not None and side not in growth.SIDES:
                 raise _Reject("INVALID_PARAMS", "side must be n, e, s or w")
-            cell = growth.next_cell(raw, side)
-            if cell is None:
+            street = growth.start_street(raw, side, a.name)
+            if street is None:
                 raise _Reject("INVALID_PARAMS", "there is no room for a new street there")
-            grown = growth.start_street(raw, cell, a.name)
+            grown = street
         else:
             grown = growth.start_building(raw, str(a.place), kind, name.strip(), a.name)
         self._change_city(grown)

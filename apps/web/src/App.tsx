@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { connectSpectator, loadMap } from "./net/spectate";
 import { placeName, useWorld, type Needs } from "./store/world";
 import { JoinDialog } from "./views/JoinDialog";
-import { AnimeCity } from "./views/anime/AnimeCity";
 import { MapView2D } from "./views/MapView2D";
-import { appearanceFor } from "./views/scene/appearance";
+import { appearanceFor } from "./views/world/appearance";
+import { World } from "./views/world/World";
 
 const STATUS: Record<string, string> = {
   idle: "Idle",
@@ -179,6 +179,7 @@ export function App() {
         <span className="count">{agentCount} {agentCount === 1 ? "agent" : "agents"} online</span>
         {view === "3d" && (
           <div className="view-tools">
+            <span className="controls-hint">Drag to move · Scroll to zoom · Right-drag to look around · Click an agent to follow</span>
             <button onClick={() => rotate(-1)} title="Rotate left (Q)">⟲</button>
             <button onClick={() => rotate(1)} title="Rotate right (E)">⟳</button>
             <select
@@ -195,7 +196,7 @@ export function App() {
         )}
         <div className="toggle">
           <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>
-            City
+            World
           </button>
           <button className={view === "2d" ? "on" : ""} onClick={() => setView("2d")}>
             Map
@@ -207,7 +208,7 @@ export function App() {
       </header>
       {joining && <JoinDialog onClose={() => setJoining(false)} />}
       <main className="stage">
-        {error ? <p className="error">{error}</p> : view === "3d" ? <AnimeCity /> : <MapView2D />}
+        {error ? <p className="error">{error}</p> : view === "3d" ? <World /> : <MapView2D />}
         <aside className="feed">
           <h2>Live feed</h2>
           <ul>
@@ -219,7 +220,6 @@ export function App() {
         </aside>
         <JobBoard />
         {view === "3d" && <AgentCard />}
-        {view === "3d" && <div className="controls-hint">Drag to move · Scroll to zoom · Q/E rotate · Click an agent to follow · F stats</div>}
       </main>
     </div>
   );

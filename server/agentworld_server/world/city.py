@@ -41,25 +41,6 @@ def _check_coord(ident: str, x: float, z: float, half: float) -> None:
         raise CityError(f"{ident} at ({x}, {z}) is outside the ±{half:g} m city")
 
 
-def _check_roads(roads: dict[str, Any], walk_nodes: dict[str, Node], half: float) -> None:
-    """Streets for cars. The world core only walks people, so this is checked, not modelled."""
-    if float(roads["width"]) <= 0:
-        raise CityError("road width must be positive")
-    seen: set[str] = set()
-    for n in roads["nodes"]:
-        _check_prefix("road node", n["id"], "road:")
-        _unique("road node", seen, n["id"])
-        _check_coord(n["id"], float(n["x"]), float(n["z"]), half)
-    for a, b in roads["edges"]:
-        for ref in (a, b):
-            if ref not in seen:
-                raise CityError(f"road edge references missing node {ref!r}")
-    for a, b in roads["crossings"]:
-        for ref in (a, b):
-            if ref not in walk_nodes:
-                raise CityError(f"crossing references missing node {ref!r}")
-
-
 def _whole(owner: str, what: str, value: Any, least: int) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value < least:
         raise CityError(f"{owner}: {what} must be a whole number of at least {least}")
@@ -188,8 +169,6 @@ def parse_city(raw: dict[str, Any]) -> City:
             objects[o["id"]] = WorldObject(
                 o["id"], o["kind"], o["name"], need_node(o["node"], o["id"]), tuple(o["verbs"])
             )
-        if raw.get("roads") is not None:
-            _check_roads(raw["roads"], nodes, half)
     except (KeyError, TypeError, ValueError) as e:
         if isinstance(e, CityError):
             raise
