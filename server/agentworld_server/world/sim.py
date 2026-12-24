@@ -159,6 +159,7 @@ class World:
         max_seen_per_agent: int = 2000,
     ) -> None:
         self._use(city)
+        self.lives: dict[str, dict[str, Any]] = {}  # how agents were when last saved
         self.speed_mps = speed_mps
         self.tick_s = tick_s
         self.step_m = speed_mps * tick_s
@@ -223,12 +224,15 @@ class World:
     ) -> list[WorldEvent]:
         if agent_id in self._agents:
             return []
-        place = self.city.places[at]
+        life = self.lives.get(agent_id, {})
+        place = self.city.places.get(life.get("place") or at) or self.city.places[at]
         node = self.city.nodes[place.anchor]
         x, z = self._standing_spot(agent_id, node.id)
         home = self._free_home(agent_id, name)
         a = _Agent(agent_id, name, x, z, node.id, place.id, home=home)
         a.needs = starting_needs(agent_id)
+        a.needs |= {n: float(v) for n, v in life.get("needs", {}).items() if n in a.needs}
+        a.money = int(life.get("money", a.money))
         a.role = role if role in self.city.roles else None
         self._agents[agent_id] = a
         data: dict[str, Any] = {"name": name, "x": x, "z": z}
@@ -251,6 +255,17 @@ class World:
             if home not in taken:
                 return home
         return homes[start]  # more residents than homes: share
+
+    def current_lives(self) -> dict[str, dict[str, Any]]:
+        """What is worth keeping about every agent, for the next time the world starts."""
+        return {
+            a.id: {
+                "money": a.money,
+                "needs": {n: round(v, 1) for n, v in a.needs.items()},
+                "place": a.place,
+            }
+            for a in self._agents.values()
+        }
 
     def set_present(self, agent_id: str, present: bool) -> None:
         """Needs do not fall while an agent's program is disconnected."""

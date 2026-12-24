@@ -22,6 +22,7 @@ from .outbox import Connection, Outbox
 
 log = logging.getLogger(__name__)
 
+LIVES_EVERY_S = 10.0  # how often money, needs and places are saved
 NEEDS_EVERY_S = 5.0  # how often viewers get everyone's needs
 DEFAULT_MAX_UNSAVED = 3000  # 5 minutes of ticks at 10 Hz
 
@@ -56,6 +57,7 @@ class Hub:
         self._pending: list[WorldEvent] = []
         self._unsaved: deque[TickResult] = deque()
         self._persist_failures = 0
+        self._saved_lives = dict(world.lives)
 
     # --- connections ----------------------------------------------------------------------
 
@@ -84,6 +86,11 @@ class Hub:
             del self._agents[agent_id]
             self.world.set_present(agent_id, False)
         box.close()
+
+    def disconnect(self, agent_id: str) -> None:
+        """End the agent's live session (its key was replaced)."""
+        if box := self._agents.get(agent_id):
+            self.detach_agent(agent_id, box)
 
     def attach_spectator(self, conn: Connection, first: str | None = None) -> Outbox:
         box = self._outbox(conn, self._spectators.discard)
@@ -147,7 +154,21 @@ class Hub:
                 dropped = self._unsaved.popleft()
                 log.error("dropping unsaved tick %s: database unavailable too long", dropped.tick)
         await self._flush()
+        if result.tick % max(1, round(LIVES_EVERY_S / self.tick_s)) == 0:
+            await self.save_lives()
         return result
+
+    async def save_lives(self) -> None:
+        now = self.world.current_lives()
+        changed = {i: life for i, life in now.items() if self._saved_lives.get(i) != life}
+        if not changed:
+            return
+        try:
+            await self.store.save_lives(changed)
+        except Exception:
+            log.exception("could not save agents' lives; trying again later")
+            return
+        self._saved_lives |= changed
 
     def _save_city(self) -> None:
         """Keep a grown city, so what agents built is still there after a restart."""

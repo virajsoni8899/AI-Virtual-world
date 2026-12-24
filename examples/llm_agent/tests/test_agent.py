@@ -168,3 +168,18 @@ async def test_says_it_anyway_when_the_line_it_answers_is_too_old(
     finally:
         runner.cancel()
         await listener.close()
+
+
+async def test_connects_with_a_key_and_only_under_its_own_name(server_url: str) -> None:
+    import httpx
+
+    base = server_url.replace("ws://", "http://").removesuffix("/v1/awp")
+    async with httpx.AsyncClient() as http:
+        mine = (await http.post(f"{base}/v1/agents", json={"name": "Keyed"})).json()
+
+    async def quiet(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+        return "{}"
+
+    await run_agent(server_url, "Keyed", PERSONA, quiet, duration_s=0.5, key=mine["key"])
+    with pytest.raises(SystemExit, match="belongs to Keyed"):
+        await run_agent(server_url, "Other", PERSONA, quiet, duration_s=0.5, key=mine["key"])

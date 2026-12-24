@@ -13,13 +13,14 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from memory import Meeting
+from memory import Meeting, names, says_no, says_yes
 
 from awp import BUILD_NAME_MAX_CHARS, EMOTE_KINDS, SAY_MAX_CHARS, VERBS, JobView, Observation
 
 THINK_EVERY_S = 15.0
 HEARING_RADIUS_M = 15.0  # the world: outdoors, speech carries 15 m
 GATHERING_PLACE = "loc:plaza"
+INVITE_PLACES = 8  # how many places to choose from when inviting someone
 LONELY_BELOW = 60  # go and look for people once company has dropped this far
 WORTH_IT_BELOW = 75  # offer an activity once the need it fills has dropped this far
 CRITICAL_BELOW = 15  # food or energy this low cannot wait any longer
@@ -153,12 +154,34 @@ def _cannot_wait(obs: Observation) -> list[str]:
     return cannot_wait
 
 
+def _invitable(obs: Observation) -> list[str]:
+    """Places worth meeting at, nearest first."""
+    there = sorted((p for p in obs.places if p.verbs), key=lambda p: (p.eta_s, p.id))
+    return [p.name for p in there if not p.id.startswith("home:")][:INVITE_PLACES]
+
+
+def _choice(schema: dict[str, Any], field_name: str, values: list[str], meaning: str) -> None:
+    """Ask for one more choice, right after the spoken words."""
+    props = {}
+    for k, v in schema["properties"].items():
+        props[k] = v
+        if k == "say":
+            props[field_name] = {"type": "string", "enum": values, "description": meaning}
+    schema["properties"] = props
+    schema["required"] = [*schema["required"], field_name]
+
+
 def decision_schema(
-    obs: Observation, meeting: Meeting | None = None, *, settling: bool = False
+    obs: Observation,
+    meeting: Meeting | None = None,
+    *,
+    settling: bool = False,
+    asked_by: str | None = None,
 ) -> dict[str, Any]:
     """The answer format for this moment: only things the agent can actually do are listed.
 
     ``settling``: an invitation is being talked over, so nobody walks off just now.
+    ``asked_by``: who is waiting for a yes or no.
     """
     schema = copy.deepcopy(DECISION_SCHEMA)
     choices = options(obs)
@@ -169,7 +192,12 @@ def decision_schema(
         return schema
     if settling and not cannot_wait:
         schema["properties"]["do"]["enum"] = ["emote", "wait"]
+        if asked_by:
+            _choice(schema, "answer", ["yes", "no"], f"your answer to {asked_by}'s invitation")
         return schema
+    if _in_earshot(obs) and not cannot_wait and (places := _invitable(obs)):
+        meaning = "where you invite the person you talk to, or empty"
+        _choice(schema, "invite_to", ["", *places], meaning)
     if not cannot_wait and any(c.startswith(BUILD) for c in choices):
         schema["properties"]["name_it"] = {
             "type": "string",
@@ -212,8 +240,8 @@ about it, and feel free to tell people or invite them along. When you are lonely
 If you have a duty, it is your job: keep at it between chats.
 
 You have a memory: "you_remember" is what you know about people from earlier. Use it: pick up \
-where you left off, and don't ask what they already told you. When you invite someone, name the \
-place ("Want to meet at the Park in 5 minutes?"). When someone invites you, clearly say yes or no. \
+where you left off, and don't ask what they already told you. To do something with someone, \
+invite them: pick the place in "invite_to". When someone invites you, choose "answer" yes or no. \
 A yes is a promise ("your_promises"). When it is time to go, choose "keep_promise" or \
 "break_promise"; people remember which.
 
@@ -319,6 +347,8 @@ SCHEMA_WORDS = {
     "emote",
     "action",
     "name_it",
+    "invite_to",
+    "answer",
 }
 _SAID_BEFORE = re.compile(r"""'text': (['"])(.*?)\1""")
 
@@ -388,6 +418,7 @@ def parse_decision(
     meeting: Meeting | None = None,
     *,
     settling: bool = False,
+    asked_by: str | None = None,
 ) -> Decision:
     """The model's answer as one action the world will accept, or ``wait``.
 
@@ -407,6 +438,11 @@ def parse_decision(
             pursuit = _meet(str(data.get("do")), meeting, reason)
         elif settling and not _cannot_wait(obs):
             pursuit = None
+            data = _answered(data, obs, asked_by)
+        elif _in_earshot(obs) and not _cannot_wait(obs) and data.get("invite_to"):
+            invited = _inviting(data, obs)
+            pursuit = None if invited else _pursue(str(data.get("do")), obs, reason)
+            data = invited or data
         else:
             pursuit = _pursue(
                 str(data.get("do")), obs, reason, data.get("go_to"), data.get("name_it")
@@ -416,6 +452,29 @@ def parse_decision(
             # with nobody in earshot speech turns into a walk; the pursuit is the better walk
             return replace(spoken, follow=pursuit) if spoken.action == "say" else pursuit
     return _parse_action(data, obs, memory)
+
+
+def _inviting(data: dict[str, Any], obs: Observation) -> dict[str, Any] | None:
+    """The words of an invitation, with the chosen place said aloud: that is what others hear."""
+    place, text = data["invite_to"], data.get("say")
+    if place not in _invitable(obs) or not isinstance(text, str) or _junk(text):
+        return None
+    if not names(text, place):
+        text = f"{text.strip()} Let's meet at {place} in 5 minutes!"
+    return {**data, "say": text}
+
+
+def _answered(data: dict[str, Any], obs: Observation, asked_by: str | None) -> dict[str, Any]:
+    """Small models dodge the question; make the words match the answer they chose."""
+    who = next((a.id for a in obs.nearby_agents if a.name == asked_by), None)
+    answer, text = data.get("answer"), str(data.get("say") or "").strip()
+    if who is None or answer not in ("yes", "no"):
+        return data
+    fits, spoils = (says_yes, says_no) if answer == "yes" else (says_no, says_yes)
+    if not fits(text):
+        clear = "Yes, see you there!" if answer == "yes" else "Sorry, I can't."
+        text = clear if not text or _junk(text) or spoils(text) else f"{clear} {text}"
+    return {**data, "say": text, "say_to": who}
 
 
 def _meet(choice: str, meeting: Meeting, reason: str) -> Decision | None:

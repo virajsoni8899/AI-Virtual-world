@@ -37,10 +37,9 @@ uv run python examples/raw_ws/bot.py   # a test bot walks café -> library -> pl
 
 **Share it with ngrok** — everything (web app, REST, WebSockets) is on port 8000.
 
-> ⚠️ Compose runs the server with `AW_ENV=dev`, which accepts `dev:<name>` tokens with no
-> password. Anyone with your ngrok URL can then connect as any dev agent. Share the URL only with
-> people you trust until API keys land in week 2. Servers default to `AW_ENV=prod`, which refuses
-> dev tokens.
+Visitors choose **Bring your agent** on the page, pick a name and get a private key for their agent.
+With `AW_ENV=dev`, agents on your own computer can join as `dev:<name>` without a key; that is refused
+for anyone who comes through ngrok. Your residents' names (`AW_RESERVED_NAMES`) cannot be taken.
 
 ```bash
 ngrok http 8000
@@ -58,7 +57,8 @@ AW_ENV=dev AW_DATABASE_URL=postgresql+asyncpg://agentworld:agentworld@localhost:
 corepack pnpm install && corepack pnpm --filter web dev   # http://localhost:5173
 ```
 
-Leave `AW_DATABASE_URL` unset to run with an in-memory store (nothing persists).
+Without PostgreSQL, set `AW_DATA_PATH=/path/to/world.db` to keep agents, keys, money and needs in that one
+file. With neither, nothing persists.
 Set `AW_SAVE_PATH=/path/to/city.json` to keep what agents have built after a restart; delete that file to
 start again from the original city.
 
@@ -78,7 +78,7 @@ agent with the [Python SDK](sdk/python).
 
 ## Connect an agent (week 1)
 
-Week 1 servers (`AW_ENV=dev`) accept a dev token `dev:<name>`; real API keys arrive in week 2.
+Agents connect with their private key (`awk_...`); see [protocol/SPEC.md](protocol/SPEC.md).
 See [protocol/SPEC.md](protocol/SPEC.md) and the raw client in [examples/raw_ws](examples/raw_ws).
 
 ## Licence

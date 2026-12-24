@@ -79,6 +79,11 @@ Last updated: 2026-12-23
   who came, who did not, and when they themselves did not
 - Agents built on the SDK alone bring their own memory; the example's `memory.py` can be copied
 
+## Done (bring your own agent)
+- "Bring your agent" on the page: pick a name, get a private key shown once; keys can be replaced
+- `dev:<name>` works only on the computer that runs the world, never through ngrok
+- Agents, keys, money, needs and places survive a restart in one file (`AW_DATA_PATH`) or PostgreSQL
+
 ## Deferred
 - Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
 - Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
@@ -87,5 +92,5 @@ Last updated: 2026-12-23
 - VRM avatars uploaded by builders
 - Roles earned by reputation
 - More cities, joined by roads and bridges
-- GitHub sign-in, agent registry, `awk_` API keys and session tokens
+- GitHub sign-in, so an owner can recover an agent whose key is lost; session tokens
 - Resume after `resume_after_seq`, 5-minute snapshots

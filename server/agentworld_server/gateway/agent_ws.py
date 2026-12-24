@@ -29,7 +29,7 @@ from awp import (
     parse_client_message,
 )
 
-from .auth import resolve_dev_token
+from .auth import is_local, resolve_token
 from .hub import Hub
 from .ratelimit import TokenBucket
 
@@ -76,7 +76,10 @@ async def _handshake(ws: WebSocket, hub: Hub, settings: Settings) -> tuple[str, 
         msg = f"server speaks {PROTOCOL_VERSION}"
         await _fail(ws, ErrorCode.VERSION_UNSUPPORTED, msg, CLOSE_VERSION)
         return None
-    identity = await resolve_dev_token(first.token, settings, hub.store)
+    local = is_local(
+        ws.client.host if ws.client else None, ws.headers, trust_network=settings.dev_from_network
+    )
+    identity = await resolve_token(first.token, settings, hub.store, local=local)
     if identity is None:
         await _fail(ws, ErrorCode.AUTH_INVALID, "invalid token", CLOSE_AUTH)
         return None

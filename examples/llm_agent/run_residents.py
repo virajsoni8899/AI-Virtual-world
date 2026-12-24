@@ -2,7 +2,8 @@
 
 uv run python examples/llm_agent/run_residents.py                      # local server, local Ollama
 uv run python examples/llm_agent/run_residents.py --minutes 5
-uv run python examples/llm_agent/run_residents.py --url wss://<id>.ngrok-free.app/v1/awp
+
+They join without keys, so run them on the computer the world runs on.
 """
 
 from __future__ import annotations

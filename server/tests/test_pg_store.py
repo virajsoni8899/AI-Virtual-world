@@ -73,5 +73,17 @@ async def test_migration_and_persist() -> None:
                 insert(agents).values(id="agt_alice", owner_id="own_alice", name="alice")
             )
         assert await store.ensure_dev_agent("alice") is None
+
+        # signing up, whatever the capitals; keys; lives
+        assert await store.register_agent("ALICE", "own_x", "h0") is None
+        nova = await store.register_agent("Nova", "own_nova", "h1")
+        assert nova is not None
+        assert await store.agent_for_key("h1") == (nova, "Nova")
+        assert await store.replace_key("h1", "h2") == nova
+        assert await store.agent_for_key("h1") is None
+        assert await store.replace_key("h1", "h3") is None
+        await store.save_lives({nova: {"money": 5}})
+        await store.save_lives({nova: {"money": 6}})
+        assert await store.load_lives() == {nova: {"money": 6}}
     finally:
         await store.close()

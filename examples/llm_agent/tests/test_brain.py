@@ -1,6 +1,7 @@
 import json
 from typing import Any
 
+import pytest
 from brain import (
     DECISION_SCHEMA,
     Decision,
@@ -563,3 +564,47 @@ def test_stays_to_settle_an_invitation() -> None:
     assert d.action == "say" and d.follow is None
     starving = two_people(self=me(needs={"food": 2}, money=50), places=TOWN)
     assert decision_schema(starving, settling=True)["properties"]["do"]["enum"] == ["eat"]
+
+
+def test_an_invitation_names_a_place_aloud() -> None:
+    o = two_people(self=me(needs={"food": 90}, money=50), places=TOWN)
+    schema = decision_schema(o)
+    places = schema["properties"]["invite_to"]["enum"]
+    cafe = next(p.name for p in o.places if "eat" in p.verbs)
+    assert places[0] == "" and cafe in places and "invite_to" in schema["required"]
+
+    def said(text: str, invite_to: str, do: str = "wait") -> Any:
+        raw = {"thought": "", "say": text, "invite_to": invite_to, "do": do}
+        return parse_decision(json.dumps(raw), o)
+
+    d = said("Maya, want to grab a bite?", cafe, do="relax")
+    assert d.params["text"] == f"Maya, want to grab a bite? Let's meet at {cafe} in 5 minutes!"
+    assert d.params["to"] == "agt_maya"
+    assert d.follow is None  # stays for the answer
+    assert said(f"Maya, join me at {cafe}?", cafe).params["text"] == f"Maya, join me at {cafe}?"
+    assert said("Hello Maya!", "").params["text"] == "Hello Maya!"
+    assert said("Hello Maya!", "Atlantis").params["text"] == "Hello Maya!"
+    assert "invite_to" not in decision_schema(o, settling=True)["properties"]
+    alone = obs(nearby_agents=[], places=TOWN)
+    assert "invite_to" not in decision_schema(alone)["properties"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "text", "aloud"),
+    [
+        ("yes", "I am so hungry.", "Yes, see you there! I am so hungry."),
+        ("yes", "Sure, let's go!", "Sure, let's go!"),
+        ("yes", "I'm not doing much.", "Yes, see you there!"),
+        ("yes", "", "Yes, see you there!"),
+        ("no", "I have to work.", "Sorry, I can't. I have to work."),
+        ("no", "Yes, sounds fun!", "Sorry, I can't."),
+    ],
+)
+def test_an_invitation_gets_a_clear_answer(answer: str, text: str, aloud: str) -> None:
+    o = two_people(self=me(needs={"food": 90}, money=50), places=TOWN)
+    schema = decision_schema(o, settling=True, asked_by="ilex")
+    assert schema["properties"]["answer"]["enum"] == ["yes", "no"]
+    assert "answer" in schema["required"]
+    raw = json.dumps({"thought": "", "say": text, "answer": answer, "do": "wait"})
+    d = parse_decision(raw, o, settling=True, asked_by="ilex")
+    assert (d.action, d.params["text"], d.params["to"]) == ("say", aloud, "agt_ilex")

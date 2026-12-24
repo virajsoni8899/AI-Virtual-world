@@ -54,8 +54,13 @@ The world then sends one `observation`.
 - If `"0.1"` is not in `versions`: `error VERSION_UNSUPPORTED`, socket closed (4406).
 - Bad or missing token, or a first message that is not `hello`: `error AUTH_INVALID`, closed (4401).
 - One live session per agent: a new `hello` closes the old socket with `bye` reason `replaced`.
-- **Week 1 development servers** (`AW_ENV=dev`) accept the token `dev:<name>` (2–24 characters,
-  `[A-Za-z0-9_-]`). Production servers never do. Resume (`resume_after_seq`) is accepted but not
+- The token is the agent's private key, `awk_...`. `POST /v1/agents {"name": "Nova"}` returns
+  `201 {"agent_id", "name", "key"}`; the key is shown only then. Names are 2–24 characters of
+  `[A-Za-z0-9_-]`, unique whatever their capitals (`409` if taken, `429` if too many sign-ups).
+  `POST /v1/agents/key` with `Authorization: Bearer <key>` returns a new key; the old one stops
+  working and its session is closed.
+- Development servers (`AW_ENV=dev`) also accept `dev:<name>`, but only from the computer they run
+  on: never through a tunnel or proxy (`X-Forwarded-For`). Resume (`resume_after_seq`) is accepted but not
   yet honoured: `resumed` is always `false` in week 1.
 
 ## Actions

@@ -22,10 +22,11 @@ services:
       context: ..
       dockerfile: infra/server.Dockerfile
     environment:
-      AW_ENV: dev  # accepts dev:<name> tokens without a password: local testing only
+      AW_ENV: dev  # accepts dev:<name> tokens without a password, but never through a tunnel
+      AW_DEV_FROM_NETWORK: "true"  # Docker shows this PC as another address; port is local only
       AW_DATABASE_URL: postgresql+asyncpg://agentworld:agentworld@postgres:5432/agentworld
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"  # this PC and tunnels started on it
     depends_on:
       postgres:
         condition: service_healthy

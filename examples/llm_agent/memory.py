@@ -57,9 +57,16 @@ def _plain(text: str) -> str:
     return "".join(c for c in text if not unicodedata.combining(c)).lower()
 
 
-def _says_yes(text: str) -> bool:
-    plain = _plain(text)
-    return bool(_YES.search(plain)) and not _NO.search(_NOT_A_NO.sub("", plain))
+def says_yes(text: str) -> bool:
+    return bool(_YES.search(_plain(text))) and not says_no(text)
+
+
+def says_no(text: str) -> bool:
+    return bool(_NO.search(_NOT_A_NO.sub("", _plain(text))))
+
+
+def names(text: str, place: str) -> bool:
+    return _plain(place) in _plain(text)
 
 
 def _ago(seconds: float) -> str:
@@ -184,7 +191,7 @@ class Memory:
         asked = self._asked.get(other)
         if asked and (asked.by == speaker or now - asked.at > ANSWER_WITHIN_S):
             asked = None
-        if asked and _says_yes(text) and (plan is None or plan.place == asked.place):
+        if asked and says_yes(text) and (plan is None or plan.place == asked.place):
             del self._asked[other]
             due = now + asked.minutes * 60
             self.promises = [p for p in self.promises if p.who != other]  # rearranged
@@ -289,6 +296,16 @@ class Memory:
         return any(
             who in near and now - plan.at <= ANSWER_WITHIN_S for who, plan in self._asked.items()
         )
+
+    def asked_by(self, obs: Observation, now: float) -> str | None:
+        """Who right here is waiting for our yes or no?"""
+        near = {a.name for a in obs.nearby_agents if a.distance_m <= TOGETHER_M}
+        waiting = [
+            who
+            for who, plan in self._asked.items()
+            if plan.by == who and who in near and now - plan.at <= ANSWER_WITHIN_S
+        ]
+        return waiting[0] if waiting else None
 
     def recall(self, obs: Observation, now: float) -> dict[str, Any]:
         """What comes to mind here: the people around, open invitations and promises."""

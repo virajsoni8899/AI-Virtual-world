@@ -229,3 +229,14 @@ def test_both_stay_until_an_invitation_is_answered() -> None:
     assert not theo.settling(seen("theo", near=("maya",)), T + 200)  # no use waiting any longer
     talk(both, "theo", "Sorry, I can't.", T + 30)
     assert not theo.settling(seen("theo", near=("maya",)), T + 31)
+
+
+def test_knows_who_is_waiting_for_an_answer() -> None:
+    both = pair()
+    maya, theo = both
+    talk(both, "maya", "I'm hungry. Let's meet at Café in 5 minutes!")
+    assert theo.asked_by(seen("theo", near=("maya",)), T + 20) == "maya"
+    assert maya.asked_by(seen("maya", near=("theo",)), T + 20) is None
+    assert theo.asked_by(seen("theo"), T + 20) is None  # she has left
+    talk(both, "theo", "Yes, see you there! I am so hungry.", T + 30)
+    assert len(maya.promises) == len(theo.promises) == 1

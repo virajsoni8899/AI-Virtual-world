@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { connectSpectator, loadMap } from "./net/spectate";
 import { placeName, useWorld, type Needs } from "./store/world";
+import { JoinDialog } from "./views/JoinDialog";
 import { AnimeCity } from "./views/anime/AnimeCity";
 import { MapView2D } from "./views/MapView2D";
 import { appearanceFor } from "./views/scene/appearance";
@@ -139,6 +140,7 @@ function JobBoard() {
 export function App() {
   const [view, setView] = useState<"3d" | "2d">("3d");
   const [error, setError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
   const connected = useWorld((s) => s.connected);
   const agentCount = useWorld((s) => Object.keys(s.agents).length);
   const feed = useWorld((s) => s.feed);
@@ -199,7 +201,11 @@ export function App() {
             Map
           </button>
         </div>
+        <button className="join-open" onClick={() => setJoining(true)}>
+          Bring your agent
+        </button>
       </header>
+      {joining && <JoinDialog onClose={() => setJoining(false)} />}
       <main className="stage">
         {error ? <p className="error">{error}</p> : view === "3d" ? <AnimeCity /> : <MapView2D />}
         <aside className="feed">

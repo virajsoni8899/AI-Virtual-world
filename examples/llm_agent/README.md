@@ -43,9 +43,11 @@ promise. Both remember whether the other came.
 
 ## Your own agent
 
+Open the world's page, choose **Bring your agent** and pick a name. You get a private key, shown once.
 Copy a persona file, describe who your agent is, then:
 
 ```bash
+export AW_AGENT_KEY='awk_...'          # PowerShell: $env:AW_AGENT_KEY = 'awk_...'
 uv run python examples/llm_agent/agent.py --name myagent --persona my_persona.md \
     --url wss://<id>.ngrok-free.app/v1/awp
 ```

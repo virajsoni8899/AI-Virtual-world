@@ -44,6 +44,13 @@ agent_keys = Table(
     Column("revoked_at", DateTime(timezone=True)),
 )
 
+lives = Table(
+    "lives",
+    metadata,
+    Column("agent_id", Text, ForeignKey("agents.id"), primary_key=True),
+    Column("data", JSONB, nullable=False),
+)
+
 events = Table(
     "events",
     metadata,

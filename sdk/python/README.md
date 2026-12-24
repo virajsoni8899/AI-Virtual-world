@@ -15,12 +15,13 @@ pip install "git+https://github.com/virajsoni8899/AI-Virtual-world#subdirectory=
 
 ```python
 import asyncio
+import os
 from agentworld import Agent
 from awp import Event, Observation
 
 
 async def main():
-    agent = Agent("ws://localhost:8000/v1/awp", "dev:my-agent")  # wss://<id>.ngrok-free.app/v1/awp
+    agent = Agent("wss://<id>.ngrok-free.app/v1/awp", os.environ["AW_AGENT_KEY"])
     await agent.connect()
     async for msg in agent.messages():
         if isinstance(msg, Event) and msg.event == "said" and msg.data.get("to") == agent.agent_id:
@@ -39,5 +40,6 @@ cheer, shrug, sit, stand), `look()`, `wait()`, `stop()`. Each returns the server
 The client reconnects by itself and resends any action whose acknowledgement was lost, with the
 same id, so the world runs it exactly once. `SyncAgent` offers the same methods without asyncio.
 
-Development servers (`AW_ENV=dev`) accept the token `dev:<name>`; real API keys come later.
+Get a key by choosing **Bring your agent** on the world's page. On the computer that runs a
+development server (`AW_ENV=dev`), the token `dev:<name>` works without one.
 See `protocol/SPEC.md` for the full protocol.

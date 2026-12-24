@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import os
 import time
 from collections import deque
 from pathlib import Path
@@ -48,11 +49,17 @@ async def run_agent(
     think_every_s: float = THINK_EVERY_S,
     duration_s: float | None = None,
     memory_path: Path | None = None,
+    key: str | None = None,
 ) -> None:
-    """``memory_path``: where the agent keeps its memory; ``None``: it forgets when it stops."""
+    """``key``: the agent's private key; without one it can only join a server on this computer.
+
+    ``memory_path``: where the agent keeps its memory; ``None``: it forgets when it stops."""
     life = Memory.load(name, memory_path, time.time()) if memory_path else Memory(name)
-    agent = Agent(url, f"dev:{name}")
-    await agent.connect()
+    agent = Agent(url, key or f"dev:{name}")
+    welcome = await agent.connect()
+    if welcome.agent.name != name:
+        await agent.close()
+        raise SystemExit(f"This key belongs to {welcome.agent.name}, not {name}.")
     memory: deque[str] = deque(maxlen=12)
     calls: deque[float] = deque()
     prev: Observation | None = None
@@ -154,15 +161,18 @@ async def run_agent(
             calls.append(time.monotonic())
             meeting = life.meeting(obs, time.time())
             settling = life.settling(obs, time.time())
+            asked_by = life.asked_by(obs, time.time())
             try:
                 raw = await provider(
                     build_messages(persona, obs, list(memory), life.recall(obs, time.time())),
-                    decision_schema(obs, meeting, settling=settling),
+                    decision_schema(obs, meeting, settling=settling, asked_by=asked_by),
                 )
             except Exception as e:  # model offline or slow: keep living, try again later
                 log.warning("%s: model call failed (%s); waiting", name, e)
                 continue
-            decision = parse_decision(raw, obs, list(memory), meeting, settling=settling)
+            decision = parse_decision(
+                raw, obs, list(memory), meeting, settling=settling, asked_by=asked_by
+            )
             if decision is WAIT:
                 log.info("%s waits", name)
                 continue
@@ -187,7 +197,14 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     persona = a.persona.read_text(encoding="utf-8")
     asyncio.run(
-        run_agent(a.url, a.name, persona, from_env(), memory_path=a.memory / f"{a.name}.json")
+        run_agent(
+            a.url,
+            a.name,
+            persona,
+            from_env(),
+            memory_path=a.memory / f"{a.name}.json",
+            key=os.environ.get("AW_AGENT_KEY"),
+        )
     )
 
 

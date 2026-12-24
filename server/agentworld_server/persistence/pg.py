@@ -1,21 +1,26 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import Insert, insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from agentworld_server.world.sim import TickResult
 from awp import new_agent_id
 
 from .store import DEDUPE_WINDOW_HOURS, DEV_OWNER_ID
-from .tables import actions, agents, events, owners
+from .tables import actions, agent_keys, agents, events, lives, owners
 
 
 def _async_url(url: str) -> str:
     if url.startswith("postgresql://"):
         return "postgresql+asyncpg://" + url.removeprefix("postgresql://")
     return url
+
+
+def _key(agent_id: str, key_hash: str) -> Insert:
+    return insert(agent_keys).values(id=key_hash[:32], agent_id=agent_id, key_hash=key_hash)
 
 
 class PgStore:
@@ -47,14 +52,59 @@ class PgStore:
             await conn.execute(
                 insert(agents)
                 .values(id=new_agent_id(), owner_id=DEV_OWNER_ID, name=name)
-                .on_conflict_do_nothing(index_elements=["name"])
+                .on_conflict_do_nothing()
             )
             row = (
                 await conn.execute(
-                    select(agents.c.id, agents.c.owner_id).where(agents.c.name == name)
+                    select(agents.c.id, agents.c.owner_id).where(
+                        func.lower(agents.c.name) == name.lower()
+                    )
                 )
             ).one()
         return str(row.id) if row.owner_id == DEV_OWNER_ID else None
+
+    async def register_agent(self, name: str, owner_id: str, key_hash: str) -> str | None:
+        agent_id = new_agent_id()
+        try:
+            async with self.engine.begin() as conn:
+                await conn.execute(insert(owners).values(id=owner_id, display_name=name))
+                await conn.execute(insert(agents).values(id=agent_id, owner_id=owner_id, name=name))
+                await conn.execute(_key(agent_id, key_hash))
+        except IntegrityError:
+            return None
+        return agent_id
+
+    async def agent_for_key(self, key_hash: str) -> tuple[str, str] | None:
+        query = (
+            select(agents.c.id, agents.c.name)
+            .join(agent_keys, agent_keys.c.agent_id == agents.c.id)
+            .where(agent_keys.c.key_hash == key_hash)
+        )
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(query)).first()
+        return (str(row.id), str(row.name)) if row else None
+
+    async def replace_key(self, old_hash: str, new_hash: str) -> str | None:
+        found = await self.agent_for_key(old_hash)
+        if found is None:
+            return None
+        async with self.engine.begin() as conn:
+            await conn.execute(delete(agent_keys).where(agent_keys.c.agent_id == found[0]))
+            await conn.execute(_key(found[0], new_hash))
+        return found[0]
+
+    async def load_lives(self) -> dict[str, dict[str, Any]]:
+        async with self.engine.connect() as conn:
+            return {r.agent_id: r.data for r in await conn.execute(select(lives))}
+
+    async def save_lives(self, lives_by_id: dict[str, dict[str, Any]]) -> None:
+        rows = [{"agent_id": i, "data": life} for i, life in lives_by_id.items()]
+        stmt = insert(lives)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["agent_id"], set_={"data": stmt.excluded.data}
+        )
+        async with self.engine.begin() as conn:
+            await conn.execute(stmt, rows)
 
     async def persist_tick(self, result: TickResult) -> None:
         if not result.events and not result.actions:
