@@ -1,46 +1,55 @@
 /** Blossom Vale: a river village under a waterfall. */
 import * as THREE from "three";
-import { Builder, type Halos, T, box, cyl, fall, gable, hide, ring, taper } from "../build";
+import { Builder, type Halos, type Kind, T, box, cyl, fall, hide, ring, taper } from "../build";
+import { chimney, doorAt, inside, pitchedRoof, windowAt } from "../homes";
 import { PLACES, riverX } from "../globe";
 import { Rng } from "../maths";
+import type { Motes } from "../motes";
 
-export function buildBlossom(scene: THREE.Object3D, halos: Halos): void {
+export function buildBlossom(scene: THREE.Object3D, halos: Halos, motes: Motes): void {
   const rng = new Rng(825175285);
+  const fine = new Rng(77); // details, so that they never change where things stand
   const B = new Builder(PLACES.blossom, rng, halos);
   const house = (x: number, z: number, ry: number, k = 1) => {
     const a = B.on(B.frame(x, z, -0.6, ry, k)),
       w = rng.range(7, 9),
       d = rng.range(9, 12),
-      thatch = rng.pick(["#c99a5b", "#b98650", "#a97a55"]);
-    a("solid", box(w + 1, 1.2, d + 1), "#a59a94");
-    a("solid", box(w, 3.4, d), "#fbf0dc", 0, 1, 0);
-    for (const X of [-1, 1])
-      for (const Z of [-1, 0, 1]) a("solid", box(0.35, 3.4, 0.35), "#6b4637", (X * w) / 2, 1, (Z * d) / 2);
-    a("solid", gable(w + 3.4, rng.range(7, 8.6), d + 2.6), thatch, 0, 4.2, 0, 0, 1, "#e6c387");
-    a("solid", box(0.8, 0.6, d + 3.2), "#7a5138", 0, 11.6, 0);
-    a("solid", gable(w * 0.62, 4, d + 2.7), "#fbf0dc", 0, 4.6, 0);
-    for (const s of [-1, 1]) {
-      a("glow", box(1.3, 1.5, 0.1), "#ffd48a", s * 1.6, 2, d / 2 + 0.05);
-      a("glow", box(1.1, 1.2, 0.1), "#ffd48a", s * 0.8, 5.4, d / 2 + 1.42);
+      thatch = rng.pick(["#b08a55", "#a07a4a", "#8f7350"]);
+    const wall: [Kind, string] = ["plaster", fine.pick(["#f3e8d2", "#efe0c4", "#f6efe2"])];
+    const beam = "#5c3d2c";
+    const top = 4.4;
+    a("brickwork", box(w + 0.7, 1.2, d + 0.7), "#a59a94");
+    a(wall[0], box(w, top - 1, d), wall[1], 0, 1, 0, 0, 1, wall[1]);
+    for (const face of [0, 1, 2, 3]) {
+      const end = face % 2 === 1;
+      const [long, deep] = end ? [d, w] : [w, d];
+      const W = inside(a, T(0, 1, 0, (face * Math.PI) / 2));
+      // posts and rails of the timber frame
+      const n = Math.round(long / 2.3);
+      for (let k = 0; k <= n; k++) W("wood", box(0.24, top - 1, 0.16), beam, (k / n - 0.5) * (long - 0.2), 0, deep / 2);
+      for (const y of [0, 2.95, top - 1.22]) W("wood", box(long, 0.22, 0.18), beam, 0, y, deep / 2);
+      for (let k = 0; k < n; k++) {
+        const wx = ((k + 0.5) / n - 0.5) * (long - 0.2);
+        if (face === 0 && Math.abs(wx) < 1.4) continue;
+        if (fine.next() < 0.75)
+          windowAt(W, fine, wx, 0.95, deep / 2 - 0.02, 1.15, 1.4, { trim: beam, across: 3, up: 3 });
+      }
+      if (!end) {
+        windowAt(W, fine, 0, 4.3, deep / 2 - 0.02, 1.3, 1.2, { trim: beam, across: 3, up: 2 });
+        W("wood", box(w * 0.62, 0.2, 0.18), beam, 0, 5.75, deep / 2);
+        W("wood", box(0.2, 5, 0.14), beam, 0, 3.4, deep / 2 - 0.05);
+      }
     }
-    if (rng.next() < 0.5)
-      a(
-        "solid",
-        taper(
-          [
-            [0, 8, 0],
-            [0.3, 12.6, 0],
-          ],
-          0.5,
-          0.35,
-          4,
-          6,
-        ),
-        "#8a7a74",
-        2,
-        0,
-        -2,
-      );
+    doorAt(inside(a, T(0, 0.86, 0)), d / 2 + 0.02, "#7a4a32", beam, { steps: 1, hood: false });
+    a("stone", box(2.6, 0.5, 1), "#b3a8a0", 0, 0.36, d / 2 + 0.8);
+    pitchedRoof(inside(a, T(0, top, 0, Math.PI / 2)), d, w, rng.range(5.4, 6.6), thatch, wall, {
+      eaves: 1.35,
+      finish: "thatch",
+      thick: 0.5,
+      boards: "#8a6a45",
+    });
+    if (rng.next() < 0.5) chimney(a, w * 0.24, 6.6, -d * 0.2, 4.6, "#8a7a74");
+    B.contact(B.frame(x, z, 0.05, ry, k), w + 0.7, d + 0.7, 0.4, 1.8);
   };
   for (let z = -52; z < 74; z += 14.5)
     for (const s of [-1, 1])
@@ -136,6 +145,9 @@ export function buildBlossom(scene: THREE.Object3D, halos: Halos): void {
     [-34, 2.4, 52],
     [38, 2, 50],
   ])
-    fall(scene, B.frame(x, -63.5, 0, 0, 1, true), top, x === riverX(-66) ? 0 : 8, w);
+    fall(scene, motes, B.frame(x, -63.5, 0, 0, 1, true), top, x === riverX(-66) ? 0 : 8, w);
+  for (let i = 0; i < 9; i++) motes.add("petal", B.frame(riverX(i * 15 - 55), i * 15 - 55, 1), [30, 2, 9], 70, 0.2, 13);
+  motes.add("firefly", B.frame(0, 10, 2), [45, 1.6, 60], 260, 0.34, 2.2);
+  motes.add("dust", B.frame(0, 0, 9), [50, 8, 60], 220, 0.1, 3);
   hide(scene, B.group(), B.p.up, 0.2);
 }

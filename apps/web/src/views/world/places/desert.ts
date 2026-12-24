@@ -2,10 +2,13 @@
 import type * as THREE from "three";
 import { Builder, type Halos, T, ball, box, cyl, dome, hide, lathe, ring, sail } from "../build";
 import { PLACES } from "../globe";
+import { doorAt, inside, windowAt } from "../homes";
 import { Rng, TAU, V } from "../maths";
+import type { Motes } from "../motes";
 
-export function buildDesert(scene: THREE.Object3D, halos: Halos): void {
+export function buildDesert(scene: THREE.Object3D, halos: Halos, motes: Motes): void {
   const rng = new Rng(1080641236);
+  const fine = new Rng(78); // details, so that they never change where things stand
   const D = new Builder(PLACES.desert, rng, halos),
     CLAY = ["#e8b27a", "#dc9c66", "#f0c591", "#d58a5e", "#f5dcb4"],
     SAIL = ["#e4574a", "#f2a93b", "#2f9e9a", "#8a4f9e", "#f4ead2"],
@@ -18,12 +21,13 @@ export function buildDesert(scene: THREE.Object3D, halos: Halos): void {
     if (Math.hypot(x, z) > 82 || used.some(([a, b]) => Math.hypot(a - x, b - z) < 10.5) || (x > 24 && z < -14))
       continue;
     used.push([x, z]);
-    const a = D.on(D.frame(x, z, -1, Math.atan2(-8 - x, 14 - z) + rng.range(-0.2, 0.2))),
+    const turn = Math.atan2(-8 - x, 14 - z) + rng.range(-0.2, 0.2);
+    const a = D.on(D.frame(x, z, -1, turn)),
       c = rng.pick(CLAY),
       w = rng.range(6, 9),
       d = rng.range(6, 9),
       h = rng.range(5, 12);
-    a("solid", box(w, h, d), c);
+    a("plaster", box(w, h, d), c, 0, 0, 0, 0, 1, c);
     a("solid", box(w + 0.6, 0.8, d + 0.6), "#f8e6c6", 0, h, 0);
     const t = rng.next();
     if (t < 0.35) {
@@ -43,8 +47,23 @@ export function buildDesert(scene: THREE.Object3D, halos: Halos): void {
       a("solid", box(w * 0.36, 6, d * 0.36), c, w * 0.2, h, 0);
       for (let i = -1; i <= 1; i++) a("solid", box(0.35, 3.2, d * 0.38), "#7a4a3a", w * 0.2 + i * 0.8, h + 2.2, 0);
     } else a("solid", box(w * 0.6, h * 0.4, d * 0.6), rng.pick(CLAY), -w * 0.15, h + 0.6, 0);
-    a("solid", box(1.6, 3, 0.3), "#6a3f4e", 0, 0.9, d / 2);
-    for (const s of [-1, 1]) a("glow", box(0.8, 1.3, 0.12), "#ffc36b", s * w * 0.3, h * 0.55, d / 2 + 0.02);
+    const door = fine.pick(["#2f7f8a", "#7a4632", "#3f5f94", "#8a5a34"]);
+    doorAt(inside(a, T(0, 0.9, 0)), d / 2, door, "#f3e2c2", { steps: 1, hood: false });
+    for (let face = 0; face < 4; face++) {
+      const [long, deep] = face % 2 ? [d, w] : [w, d];
+      const W = inside(a, T(0, 0, 0, (face * Math.PI) / 2));
+      for (let y = 2; y < h - 1.6; y += 3.1)
+        for (const s of [-1, 1])
+          if (fine.next() < 0.7)
+            windowAt(W, fine, s * long * 0.3, y, deep / 2, 0.8, 1.25, {
+              trim: "#f3e2c2",
+              shutters: fine.next() < 0.4 ? door : undefined,
+            });
+      // roof beams that stick out of the wall
+      for (let k = -2; k <= 2; k++)
+        W("wood", cyl(0.11, 0.11, 0.7, 6).rotateX(Math.PI / 2), "#7a4a3a", k * long * 0.2, h - 0.7, deep / 2);
+    }
+    D.contact(D.frame(x, z, 0.05, turn), w, d, 0.4, 1.8);
   }
   for (let i = 0; i < 20; i++) {
     const a0 = (i / 20) * TAU,
@@ -121,5 +140,6 @@ export function buildDesert(scene: THREE.Object3D, halos: Halos): void {
       1,
       "#f3a765",
     );
+  motes.add("dust", D.frame(-8, 14, 8), [70, 9, 70], 420, 0.11, 6);
   hide(scene, D.group(), D.p.up, 0.2);
 }

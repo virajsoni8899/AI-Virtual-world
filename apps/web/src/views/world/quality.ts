@@ -6,12 +6,16 @@ export interface TierSettings {
   dpr: number;
   shadows: boolean;
   shadowMap: number;
+  /** Grass, flowers and other small growth. */
+  plants: boolean;
+  /** Window frames, sills, railings and other small parts. */
+  trim: boolean;
 }
 
 export const TIERS: Record<Tier, TierSettings> = {
-  low: { dpr: 1, shadows: false, shadowMap: 0 },
-  medium: { dpr: 1.25, shadows: true, shadowMap: 1024 },
-  high: { dpr: 2, shadows: true, shadowMap: 2048 },
+  low: { dpr: 0.8, shadows: false, shadowMap: 0, plants: false, trim: false },
+  medium: { dpr: 1.25, shadows: true, shadowMap: 1024, plants: true, trim: true },
+  high: { dpr: 2, shadows: true, shadowMap: 2048, plants: true, trim: true },
 };
 
 const WARMUP_MS = 1500; // a new GL context compiles shaders: ignore its first frames

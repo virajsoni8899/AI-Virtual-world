@@ -12,8 +12,8 @@ export interface View {
   yaw: number;
   pitch: number;
   lift: number;
-  /** Height and direction of the sun, in degrees. */
-  sun: [number, number];
+  /** The hour a visitor finds here until they choose a time themselves. */
+  hour: number;
 }
 
 export interface Spot {
@@ -61,9 +61,10 @@ const DRAFTS: Draft[] = [
     h: (x, z) => mix(mix(-7, HARBOUR_LAND, ss(5, 7.5, Math.abs(x - canalX(z)))), -18, ss(-2, 5, z - shoreZ(x))),
     paint: (x, z) => {
       const d = Math.abs(x - canalX(z));
-      return z > -143 && z < shoreZ(x) + 2 && (d < 22 || (z > 14 && Math.abs(x) < 128)) ? "#a9a6b4" : null;
+      const shore = shoreZ(x) - z;
+      return z > -143 && shore > -2 && (d < 12 || (shore < 8 && Math.abs(x) < 128)) ? "#b9b2ae" : null;
     },
-    view: { alt: 205, yaw: 205, pitch: 18, lift: 18, sun: [-2.5, 235] },
+    view: { alt: 205, yaw: 205, pitch: 18, lift: 18, hour: 18.75 },
   },
   {
     id: "blossom",
@@ -86,7 +87,7 @@ const DRAFTS: Draft[] = [
       if (d > 24 && d < 84) return Math.floor((d - 22) / 9) % 2 ? "#a8cf5c" : "#7fbf5a";
       return null;
     },
-    view: { alt: 104, yaw: 14, pitch: 20, lift: 14, sun: [34, 130] },
+    view: { alt: 104, yaw: 14, pitch: 20, lift: 14, hour: 9 },
   },
   {
     id: "desert",
@@ -103,7 +104,7 @@ const DRAFTS: Draft[] = [
       const o = Math.hypot(x + 8, z - 14);
       return o > 18 && o < 25 ? "#6fae55" : o >= 25 && o < 30 ? "#f7e0b0" : null;
     },
-    view: { alt: 112, yaw: 330, pitch: 19, lift: 14, sun: [22, 60] },
+    view: { alt: 112, yaw: 330, pitch: 19, lift: 14, hour: 17.3 },
   },
   {
     id: "snow",
@@ -121,7 +122,7 @@ const DRAFTS: Draft[] = [
       const r = Math.hypot(x, z - 8);
       return r < 25 ? "#a9dbea" : r < 29 ? "#d8eef6" : null;
     },
-    view: { alt: 96, yaw: 8, pitch: 9, lift: 30, sun: [-17, 255] },
+    view: { alt: 96, yaw: 8, pitch: 9, lift: 30, hour: 22.8 },
   },
   {
     id: "canopy",
@@ -137,7 +138,7 @@ const DRAFTS: Draft[] = [
       const a = Math.atan2(z, x);
       return Math.abs(r - 34) < 1.9 || (r > 34 && Math.abs(Math.sin(a * 2.5)) * r < 1.9) ? "#dcbf8a" : null;
     },
-    view: { alt: 165, yaw: 140, pitch: 11, lift: 50, sun: [30, 20] },
+    view: { alt: 165, yaw: 140, pitch: 11, lift: 50, hour: 11.5 },
   },
   {
     id: "isles",
@@ -149,7 +150,7 @@ const DRAFTS: Draft[] = [
     land: -0.5,
     h: (x, z) => -24 + 28 * ss(20, 6, Math.hypot(x - 14, z - 26)) + 27 * ss(14, 4, Math.hypot(x + 36, z + 8)),
     paint: () => null,
-    view: { alt: 158, yaw: 35, pitch: 13, lift: 46, sun: [18, 110] },
+    view: { alt: 158, yaw: 35, pitch: 13, lift: 46, hour: 6.8 },
   },
 ];
 

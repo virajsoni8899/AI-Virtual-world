@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appearanceFor, facing, walkPose } from "./appearance";
+import { appearanceFor, facing } from "./appearance";
 
 describe("appearanceFor", () => {
   it("is stable for the same agent id", () => {
@@ -10,7 +10,9 @@ describe("appearanceFor", () => {
     const [plain, police] = [appearanceFor("agt_1"), appearanceFor("agt_1", "police")];
     expect(police.shirt).toBe(police.pants);
     expect(police.shirt).not.toBe(plain.shirt);
-    expect({ ...police, shirt: "", pants: "", shoes: "" }).toEqual({ ...plain, shirt: "", pants: "", shoes: "" });
+    expect(police.top).toBe("uniform");
+    const clothes = { shirt: "", pants: "", shoes: "", top: "", bottom: "" };
+    expect({ ...police, ...clothes }).toEqual({ ...plain, ...clothes });
   });
 
   it("varies across agents", () => {
@@ -32,18 +34,5 @@ describe("facing", () => {
     expect(facing(0, 1)).toBeCloseTo(0); // +z
     expect(facing(1, 0)).toBeCloseTo(Math.PI / 2); // +x
     expect(facing(0, -1)).toBeCloseTo(Math.PI);
-  });
-});
-
-describe("walkPose", () => {
-  it("swings legs and arms in opposition", () => {
-    const p = walkPose(Math.PI / 2, 1);
-    expect(p.leftThigh).toBeCloseTo(-p.rightThigh);
-    expect(Math.sign(p.leftArm)).toBe(-Math.sign(p.leftThigh));
-  });
-
-  it("is still when not walking", () => {
-    const p = walkPose(1.3, 0);
-    expect([p.leftThigh, p.rightThigh, p.leftArm, p.rightArm, p.bob]).toEqual([0, 0, 0, 0, 0]);
   });
 });

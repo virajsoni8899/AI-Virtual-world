@@ -5,6 +5,7 @@ import { SPACE, type ViewId } from "./camera";
 import { theWorld } from "./engine";
 import { PLACES, SPOTS } from "./globe";
 import { TagLayer } from "./Overlays";
+import { TimePanel } from "./TimePanel";
 import { useView } from "./view";
 
 const STOPS: { id: ViewId; name: string }[] = [
@@ -52,6 +53,7 @@ export function World() {
       {problem ? <p className="building">{problem}</p> : !ready && <p className="building">Building the world…</p>}
       {ready && map && <TagLayer map={map} />}
       {ready && <Places />}
+      {ready && <TimePanel />}
       {stats && <div className="hud">{stats}</div>}
     </div>
   );

@@ -1,126 +1,221 @@
-/** Anime character rig as plain maths: where each body part of one agent goes this frame.
- * Proportions are stylised: about four heads tall. The renderer copies these into instances. */
-import type { AgentView } from "../../store/world";
-import type { Pose } from "./appearance";
+/** The skeleton of a person as plain maths: what every joint does, and where that puts each bone.
+ * The body in `body.ts` stands upright, facing +z, arms down; bones move it from there. */
+import * as THREE from "three";
+import type { Activity } from "../../store/world";
 
-export const BASE_HEIGHT_M = 1.6;
-/** Characters are drawn larger than life (as in anime games) so they read well from above. */
-export const DISPLAY_SCALE = 1.35;
-export const HAIR_PARTS = ["hairShort", "hairLong", "hairBun", "hairTwin", "hairSpiky"] as const;
-export type HairPart = (typeof HAIR_PARTS)[number];
-export type HairStyle = "short" | "long" | "bun" | "twin" | "spiky";
-
-export const BODY_PARTS = [
-  "head",
-  "eyes",
-  "torso",
+export const HEIGHT_M = 1.755;
+/** People are drawn a little larger than life so that they read well from above. */
+export const DISPLAY_SCALE = 1.14;
+export const HEAD = { height: 0.243, y: 1.625 };
+export const BONES = [
   "hips",
-  "upperArmL",
-  "upperArmR",
-  "lowerArmL",
-  "lowerArmR",
+  "chest",
+  "head",
+  "armL",
+  "armR",
+  "foreL",
+  "foreR",
   "thighL",
   "thighR",
   "shinL",
   "shinR",
 ] as const;
-export const PARTS = [...BODY_PARTS, ...HAIR_PARTS] as const;
-export type Part = (typeof PARTS)[number];
+export type Bone = (typeof BONES)[number];
 
-export interface PartTransform {
-  pos: [number, number, number];
-  rotX: number; // tilt about the part's own x axis (applied before the heading)
-  rotY: number; // heading
-  scale: [number, number, number];
+/** Angles in radians. Negative swings a limb forwards; knees bend positive, elbows negative. */
+export interface Joints {
+  thighL: number;
+  thighR: number;
+  shinL: number;
+  shinR: number;
+  armL: number;
+  armR: number;
+  foreL: number;
+  foreR: number;
+  /** Right forearm turned up towards the head. */
+  raise: number;
+  /** Arms away from the body. */
+  outL: number;
+  outR: number;
+  lean: number;
+  twist: number;
+  nod: number;
+  look: number;
+  /** How far the hips move, in metres. */
+  drop: number;
+  sway: number;
 }
 
-const HEAD_D = 0.4;
-const HEAD_Y = 1.4;
-const HIP_Y = 0.72;
-const THIGH = 0.36;
-const SHIN = 0.36;
-const SHOULDER_Y = 1.17;
-const UPPER_ARM = 0.26;
-const LOWER_ARM = 0.24;
-const SIT_DROP = 0.45;
+const THIGH = 0.43;
+const SHIN = 0.41;
+/** How far below the hip the ankle is. */
+export const footDrop = (thigh: number, shin: number) => THIGH * Math.cos(thigh) + SHIN * Math.cos(thigh + shin);
 
-const HAIR_FOR: Record<HairStyle, HairPart> = {
-  short: "hairShort",
-  long: "hairLong",
-  bun: "hairBun",
-  twin: "hairTwin",
-  spiky: "hairSpiky",
-};
+const SEATED: ReadonlySet<Activity> = new Set(["sitting", "reading", "eating", "relaxing", "sleeping"]);
 
-/** Body-part transforms for one agent at world position (agent.x, agent.z). */
-export function partTransforms(
-  agent: Pick<AgentView, "x" | "z" | "activity">,
-  pose: Pose,
-  heading: number,
-  height: number,
-  hair: HairStyle,
-): Record<Part, PartTransform | null> {
-  const h = height;
-  const cos = Math.cos(heading);
-  const sin = Math.sin(heading);
-  const sitting = agent.activity === "sitting";
-  const drop = sitting ? SIT_DROP : 0;
-  const bob = sitting ? 0 : pose.bob;
-  const lt = sitting ? -1.4 : pose.leftThigh;
-  const rt = sitting ? -1.4 : pose.rightThigh;
-  const ls = sitting ? 1.4 : pose.leftShin;
-  const rs = sitting ? 1.4 : pose.rightShin;
-  const la = sitting ? -0.3 : pose.leftArm;
-  const ra = sitting ? -0.3 : pose.rightArm;
-
-  // local (x, y, z) -> world, with y scaled by height, xz rotated by heading
-  const place = (lx: number, ly: number, lz: number): [number, number, number] => {
-    const x = lx * h;
-    const z = lz * h;
-    return [agent.x + x * cos + z * sin, ly * h, agent.z - x * sin + z * cos];
+/** `phase` and `amount` drive the walk (0 = standing); `t` is seconds, for small idle movements. */
+export function poseFor(
+  activity: Activity,
+  phase: number,
+  amount: number,
+  t: number,
+  { talking = false, emote = "" }: { talking?: boolean; emote?: string },
+): Joints {
+  const breath = Math.sin(t * 1.6);
+  const slow = Math.sin(t * 0.37);
+  const p: Joints = {
+    thighL: 0,
+    thighR: 0,
+    shinL: 0.03,
+    shinR: 0.03,
+    armL: 0.03 + breath * 0.012,
+    armR: 0.03 - breath * 0.012,
+    foreL: -0.2,
+    foreR: -0.24,
+    raise: 0,
+    outL: 0.07,
+    outR: 0.07,
+    lean: breath * 0.006,
+    twist: slow * 0.05,
+    nod: 0.02 + breath * 0.008,
+    look: Math.sin(t * 0.29) * 0.28,
+    drop: 0,
+    sway: slow * 0.012,
   };
-  const part = (lx: number, ly: number, lz: number, rotX: number, sx: number, sy: number, sz: number) => ({
-    pos: place(lx, ly, lz),
-    rotX,
-    rotY: heading,
-    scale: [sx * h, sy * h, sz * h] as [number, number, number],
-  });
-  // a limb hanging from pivot (px, py, pz), tilted by angle a about x
-  const limb = (px: number, py: number, pz: number, len: number, a: number, w: number) =>
-    part(px, py - (len / 2) * Math.cos(a), pz - (len / 2) * Math.sin(a), a, w, len, w);
-  const knee = (px: number, py: number, pz: number, a: number) =>
-    [px, py - THIGH * Math.cos(a), pz - THIGH * Math.sin(a)] as const;
-  const elbow = (px: number, py: number, pz: number, a: number) =>
-    [px, py - UPPER_ARM * Math.cos(a), pz - UPPER_ARM * Math.sin(a)] as const;
+  if (activity === "playing") {
+    // hopping about with loose arms
+    const hop = Math.abs(Math.sin(t * 5));
+    Object.assign(p, {
+      thighL: -0.3 * hop,
+      thighR: -0.12 * hop,
+      shinL: 0.6 * hop,
+      shinR: 0.3 * hop,
+      armL: -0.7 - 0.5 * hop,
+    });
+    Object.assign(p, {
+      armR: -0.4 + 0.6 * hop,
+      foreL: -1,
+      foreR: -0.9,
+      outL: 0.45,
+      outR: 0.45,
+      lean: 0.12,
+      drop: -hop * 0.09,
+    });
+  } else if (activity === "working") {
+    const busy = Math.sin(t * 4.2);
+    Object.assign(p, {
+      armL: -0.55 + busy * 0.1,
+      armR: -0.6 - busy * 0.14,
+      foreL: -1,
+      foreR: -1.05,
+      lean: 0.1,
+      nod: 0.28,
+      look: slow * 0.15,
+    });
+  }
+  if (SEATED.has(activity)) {
+    Object.assign(p, {
+      thighL: -1.5,
+      thighR: -1.47,
+      shinL: 1.46,
+      shinR: 1.4,
+      armL: -0.32,
+      armR: -0.3,
+      foreL: -0.85,
+      foreR: -0.9,
+    });
+    p.outL = p.outR = 0.03;
+    if (activity === "reading")
+      Object.assign(p, { armL: -0.5, armR: -0.5, foreL: -1.35, foreR: -1.35, nod: 0.38, look: slow * 0.08 });
+    if (activity === "eating")
+      Object.assign(p, { armR: -0.7, foreR: -1.5 - 0.45 * Math.max(0, Math.sin(t * 1.9)), nod: 0.16 });
+    if (activity === "relaxing") Object.assign(p, { lean: -0.16, thighL: -1.4, shinL: 1.1 });
+    if (activity === "sleeping") Object.assign(p, { lean: 0.12, nod: 0.6, look: 0.12 });
+  } else if (amount > 0) {
+    // legs are straight as they take the weight and fold as they come through
+    const s = Math.sin(phase);
+    const fold = (a: number) => 0.06 + 0.95 * Math.pow(Math.max(0, Math.cos(a + 0.5)), 1.6);
+    const on = (from: number, to: number) => from + (to - from) * amount;
+    p.thighL = on(p.thighL, -0.4 * s - 0.05);
+    p.thighR = on(p.thighR, 0.4 * s - 0.05);
+    p.shinL = on(p.shinL, fold(phase));
+    p.shinR = on(p.shinR, fold(phase + Math.PI));
+    p.armL = on(p.armL, 0.42 * s);
+    p.armR = on(p.armR, -0.42 * s);
+    p.foreL = on(p.foreL, -0.36 - 0.18 * Math.max(0, -s));
+    p.foreR = on(p.foreR, -0.36 - 0.18 * Math.max(0, s));
+    p.lean = on(p.lean, 0.05);
+    p.twist = on(p.twist, -0.13 * s);
+    p.look = on(p.look, 0.05 * s);
+    p.sway = on(p.sway, 0.018 * Math.cos(phase));
+  }
+  if (talking && amount < 0.4) {
+    p.armR = -0.45 + 0.2 * Math.sin(t * 3.1);
+    p.foreR = -1.25 + 0.35 * Math.sin(t * 4.3 + 1);
+    p.outR = 0.16 + 0.1 * Math.sin(t * 2.3);
+    p.foreL = Math.min(p.foreL, -0.7 + 0.25 * Math.sin(t * 2.7));
+    p.nod = 0.03 + 0.07 * Math.sin(t * 3.7);
+  }
+  if (emote === "wave") Object.assign(p, { armR: -0.3, outR: 1.35, foreR: -0.1, raise: 1.5 + 0.35 * Math.sin(t * 8) });
+  else if (emote === "cheer")
+    Object.assign(p, { armL: -0.2, armR: -0.2, outL: 2.6, outR: 2.6, foreL: -0.4, foreR: -0.4, nod: -0.2 });
+  else if (emote === "nod") p.nod = 0.12 + 0.2 * Math.sin(t * 8);
+  else if (emote === "laugh")
+    Object.assign(p, { nod: -0.18 + 0.05 * Math.sin(t * 14), lean: -0.06 + 0.03 * Math.sin(t * 14) });
+  else if (emote === "shrug") Object.assign(p, { foreL: -1.5, foreR: -1.5, outL: 0.5, outR: 0.5, nod: 0.05 });
 
-  const hipY = HIP_Y - drop + bob;
-  const kL = knee(-0.08, hipY, 0, lt);
-  const kR = knee(0.08, hipY, 0, rt);
-  const shoulderY = SHOULDER_Y - drop + bob;
-  const eL = elbow(-0.21, shoulderY, 0, la);
-  const eR = elbow(0.21, shoulderY, 0, ra);
-  const headY = HEAD_Y - drop + bob;
-
-  const out = {
-    head: part(0, headY, 0, 0, HEAD_D, HEAD_D, HEAD_D),
-    eyes: part(0, headY - 0.01, HEAD_D * 0.47, 0, 1, 1, 1),
-    torso: part(0, (shoulderY + hipY) / 2 + 0.02, 0, 0, 0.3, shoulderY - hipY + 0.04, 0.2),
-    hips: part(0, hipY, 0, 0, 0.3, 0.14, 0.2),
-    upperArmL: limb(-0.21, shoulderY, 0, UPPER_ARM, la, 0.09),
-    upperArmR: limb(0.21, shoulderY, 0, UPPER_ARM, ra, 0.09),
-    lowerArmL: limb(eL[0], eL[1], eL[2], LOWER_ARM, la, 0.075),
-    lowerArmR: limb(eR[0], eR[1], eR[2], LOWER_ARM, ra, 0.075),
-    thighL: limb(-0.08, hipY, 0, THIGH, lt, 0.12),
-    thighR: limb(0.08, hipY, 0, THIGH, rt, 0.12),
-    shinL: limb(kL[0], kL[1], kL[2], SHIN, lt + ls, 0.1),
-    shinR: limb(kR[0], kR[1], kR[2], SHIN, rt + rs, 0.1),
-  } as Record<Part, PartTransform | null>;
-  for (const p of HAIR_PARTS) out[p] = null;
-  out[HAIR_FOR[hair]] = part(0, headY, 0, 0, HEAD_D, HEAD_D, HEAD_D);
-  return out;
+  // the hips ride at whatever height puts the lower foot on the ground
+  const reach = Math.max(footDrop(p.thighL, p.shinL), footDrop(p.thighR, p.shinR));
+  p.drop += SEATED.has(activity) ? 0.43 : THIGH + SHIN - reach;
+  return p;
 }
 
-/** Instance buffer size for `count` agents: powers of two, never shrinking. */
+const JOINT: Record<Bone, { parent: Bone | null; at: [number, number, number] }> = {
+  hips: { parent: null, at: [0, 0.93, 0] },
+  chest: { parent: "hips", at: [0, 1.04, 0] },
+  head: { parent: "chest", at: [0, 1.5, 0] },
+  armL: { parent: "chest", at: [-0.19, 1.42, 0] },
+  armR: { parent: "chest", at: [0.19, 1.42, 0] },
+  foreL: { parent: "armL", at: [-0.222, 1.15, 0] },
+  foreR: { parent: "armR", at: [0.222, 1.15, 0] },
+  thighL: { parent: "hips", at: [-0.09, 0.93, 0] },
+  thighR: { parent: "hips", at: [0.09, 0.93, 0] },
+  shinL: { parent: "thighL", at: [-0.09, 0.5, 0] },
+  shinR: { parent: "thighR", at: [0.09, 0.5, 0] },
+};
+const world = Object.fromEntries(BONES.map((b) => [b, new THREE.Matrix4()])) as Record<Bone, THREE.Matrix4>;
+const euler = new THREE.Euler();
+const step = new THREE.Matrix4();
+
+/** Writes every bone as three rows of four numbers into `out`, starting at `from`. */
+export function setBones(p: Joints, out: Float32Array, from: number): void {
+  const turn: Record<Bone, [number, number, number]> = {
+    hips: [0, -p.twist * 0.6, 0],
+    chest: [p.lean, p.twist * 1.6, 0],
+    head: [p.nod - p.lean, p.look - p.twist, 0],
+    armL: [p.armL, 0, -p.outL],
+    armR: [p.armR, 0, p.outR],
+    foreL: [p.foreL, 0, 0],
+    foreR: [p.foreR, 0, p.raise],
+    thighL: [p.thighL, 0, 0],
+    thighR: [p.thighR, 0, 0],
+    shinL: [p.shinL, 0, 0],
+    shinR: [p.shinR, 0, 0],
+  };
+  BONES.forEach((b, i) => {
+    const { parent, at } = JOINT[b];
+    const [x, y, z] = at;
+    const m = world[b].makeRotationFromEuler(euler.set(...turn[b], "ZXY"));
+    m.setPosition(x, y, z);
+    m.multiply(step.makeTranslation(-x, -y, -z));
+    if (parent) m.premultiply(world[parent]);
+    else m.premultiply(step.makeTranslation(p.sway, -p.drop, 0));
+    const e = m.elements;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[from + i * 12 + r * 4 + c] = e[c * 4 + r];
+  });
+}
+
+/** Room for `count` people: powers of two, never shrinking. */
 export function growCapacity(count: number, current: number): number {
   let cap = Math.max(current, 32);
   while (cap < count) cap *= 2;

@@ -1,6 +1,6 @@
 /** One camera from space down to the street. Plain state and maths; the engine moves the real one. */
 import type * as THREE from "three";
-import { PLACES, type PlaceId, R, type Spot, type View, dirAt, direction, flatAt } from "./globe";
+import { PLACES, type PlaceId, R, dirAt, direction, flatAt } from "./globe";
 import { V, clamp, mix, ss } from "./maths";
 
 export type ViewId = "world" | PlaceId;
@@ -11,7 +11,6 @@ interface Pose {
   yaw: number;
   pitch: number;
   lift: number;
-  sun: THREE.Vector3;
 }
 
 export interface Box {
@@ -36,8 +35,7 @@ export const SPACE = {
   name: "One world",
   line: "Six places so far, joined by rail, sea and air. Everything else is open land for agents to settle.",
   up: direction(4, -9),
-  view: { alt: 2750, yaw: 0, pitch: 90, lift: 0 },
-  sun: direction(24, -42),
+  view: { alt: 2750, yaw: 0, pitch: 90, lift: 0, hour: 14.4 },
 };
 const MIN_ALT = 14;
 const MAX_ALT = 3800;
@@ -45,17 +43,6 @@ const FLIGHT_S = 3.4;
 
 const pitchFor = (alt: number) => mix(20, 90, ss(Math.log(130), Math.log(1500), Math.log(alt)));
 const turnTo = (from: number, to: number) => to - from - 360 * Math.round((to - from) / 360);
-
-export function sunFor(p: Spot, [height, side]: View["sun"]): THREE.Vector3 {
-  const a = (height * Math.PI) / 180;
-  const b = (side * Math.PI) / 180;
-  return p.up
-    .clone()
-    .multiplyScalar(Math.sin(a))
-    .addScaledVector(p.east, Math.cos(a) * Math.sin(b))
-    .addScaledVector(p.south, -Math.cos(a) * Math.cos(b))
-    .normalize();
-}
 
 /** The lowest pitch, from `want` upwards, at which no building stands between camera and target. */
 export function clearPitch(
@@ -111,17 +98,18 @@ export class WorldCamera {
 
   private goal(id: ViewId): Pose {
     if (id === "world") {
-      const { view, up, sun } = SPACE;
-      return { ...view, alt: view.alt * Math.max(1, 0.98 / this.aspect), dir: up.clone(), sun: sun.clone() };
+      const { up, view } = SPACE;
+      const { alt, yaw, pitch, lift } = view;
+      return { alt: alt * Math.max(1, 0.98 / this.aspect), yaw, pitch, lift, dir: up.clone() };
     }
     const p = PLACES[id];
     const { alt, yaw, pitch, lift } = p.view;
-    return { alt, yaw, pitch, lift, dir: p.up.clone(), sun: sunFor(p, p.view.sun) };
+    return { alt, yaw, pitch, lift, dir: p.up.clone() };
   }
 
   go(id: ViewId): void {
     this.following = false;
-    const from = { ...this.pose, dir: this.pose.dir.clone(), sun: this.pose.sun.clone() };
+    const from = { ...this.pose, dir: this.pose.dir.clone() };
     const to = this.goal(id);
     from.yaw = to.yaw - turnTo(from.yaw, to.yaw);
     this.flight = { from, to, t: 0 };
@@ -197,7 +185,6 @@ export class WorldCamera {
       s.pitch = mix(f.from.pitch, f.to.pitch, k);
       s.lift = mix(f.from.lift, f.to.lift, k);
       if (f.to.pitch < 90 && f.from.pitch < 90) s.pitch = mix(s.pitch, 55, arc * 0.7);
-      s.sun.copy(f.from.sun).lerp(f.to.sun, k).normalize();
       if (f.t === 1) this.flight = null;
     } else if (!target && idle && this.here === "world" && s.alt > 2000) s.dir.applyAxisAngle(UP, dt * 0.006);
     if (this.turning) {
@@ -235,7 +222,6 @@ export class WorldCamera {
     const want = clamp((t.inside ? 34 : 24) + this.look.pitch, 8, 85);
     s.pitch += (clearPitch(t, s.yaw, Math.min(s.alt, 95), want, boxes) - s.pitch) * (1 - Math.exp(-dt * 3));
     s.lift += ((t.inside ? 4 : 1.8) - s.lift) * ease;
-    s.sun.lerp(sunFor(p, p.view.sun), ease).normalize();
   }
 
   /** Flat harbour metres under the middle of the view, or null when looking elsewhere. */

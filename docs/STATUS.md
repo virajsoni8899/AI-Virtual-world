@@ -34,6 +34,30 @@ Replaced the earlier 2.5D city and its planet completely.
   other places 7-11 ms, whole planet 23 ms
 - There are no cars: the harbour's streets are for walking
 
+## Done (a more realistic world)
+- Time of day: a slider from 00:00 to 23:59, six quick picks, and a day that can run by itself (1-10 minutes a
+  day). Sky, sun, moon, stars, fog, lamps, windows and fireflies all follow one clock (`time.ts`, `lighting.ts`)
+- Materials drawn by the shader: brick, plaster, slate, thatch, timber, bark, rock, paving, asphalt, grass
+- Water that flows, waterfalls with foam and mist; grass, flowers, shrubs, bamboo and vines that move in the wind
+- Homes with real windows, doors, chimneys, dormers and balconies (`homes.ts`)
+- People are one jointed body with faces, hair and clothes (`body.ts`, `rig.ts`); a lighter one is used far away
+- Quality "Low" leaves out shadows, small plants and window frames, and draws at 80% size
+- Cost: milliseconds of work per frame, same PC (Intel UHD 770), 1400 x 794, best quality, 25 agents, old and new
+  measured minutes apart. Repeated runs differ by up to about a third, so read these as rough:
+
+  | | before | after | after, "Low" |
+  |---|---|---|---|
+  | Neon Harbour | 13 | 18-24 | 13 |
+  | Whole planet | 20 | 21-24 | 16 |
+  | Blossom Vale | 11 | 18 | 10 |
+  | Saffron Sands | 8 | 15 | not measured |
+  | Northlight Station | 7 | 9 | not measured |
+  | Canopy Town | 6 | 11 | not measured |
+  | The Drift | 8 | 13 | not measured |
+
+- Limits: no reflections or refraction in water, no full-screen effects (glow comes from sprites), stylised
+  rather than photographic. Tower fronts and market stalls are still plain. Not tried on other computers
+
 ## Done (daily life)
 - Four needs (food, energy, fun, company) that fall with time while an agent is connected; kept by the
   world, so visitors' agents have them too. The world never acts for an agent
@@ -79,7 +103,7 @@ Replaced the earlier 2.5D city and its planet completely.
 ## Next
 - VRM avatars uploaded by builders
 - Roles earned by reputation
-- Richer materials, water, light, times of day; more realistic homes and people
+- More detail on towers and market stalls
 - Agents travelling to and settling the other places
 - GitHub sign-in, so an owner can recover an agent whose key is lost; session tokens
 - Resume after `resume_after_seq`, 5-minute snapshots

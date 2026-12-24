@@ -21,7 +21,9 @@ import {
   taper,
 } from "../build";
 import { HARBOUR_LAND, PLACES, R, canalX, dirAt } from "../globe";
+import { FINISH, type Finish } from "../look";
 import { BRIDGE_HALF, BRIDGE_WIDTH, SLAB_LIFT, STREET_LIFT, blocksOf, bridgeLift } from "../harbourMap";
+import { cottage, townhouse } from "../homes";
 import { C, Rng, TAU, V, hashText } from "../maths";
 
 type Building = CityMap["buildings"][number];
@@ -36,9 +38,64 @@ const GOLD = "#f3c060";
 const WARM = "#ffc878";
 const FACING: Record<string, number> = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 };
 
+/** Stone walls with a broad coping along both sides of the canal. */
+function quay(H: Builder): void {
+  for (const s of [-1, 1]) {
+    // outline of the wall, from the water up and over its coping, away from the canal
+    const line = [
+      [5.9, -3],
+      [6.15, 4.72],
+      [5.95, 4.76],
+      [5.95, 5.1],
+      [7.7, 5.1],
+      [7.8, 4.8],
+    ];
+    for (let i = 0; i + 1 < line.length; i++) {
+      const g = new THREE.PlaneGeometry(1, 1, 90, 1);
+      const p = g.attributes.position;
+      for (let k = 0; k < p.count; k++) {
+        const z = -146 + (p.getX(k) + 0.5) * 174;
+        const [d, h] = line[i + (p.getY(k) > 0 ? 1 : 0)];
+        p.setXYZ(k, canalX(z) + s * d, h, z);
+      }
+      const list: THREE.BufferGeometry[] = [];
+      put(
+        list,
+        s > 0 ? flip(g) : g,
+        i ? "#cfc6c4" : "#a89c98",
+        null,
+        i ? "#d6cecb" : "#bdb2ac",
+        undefined,
+        0,
+        i ? FINISH.stone : FINISH.brickwork,
+      );
+      const q = list[0].attributes.position;
+      const at = list[0].attributes.at;
+      for (let k = 0; k < q.count; k++) {
+        const [x, h, z] = [q.getX(k), q.getY(k), q.getZ(k)];
+        at.setXY(k, z, i === 3 ? x : h);
+        const v = dirAt(H.p, x, z).multiplyScalar(R + h);
+        q.setXYZ(k, v.x, v.y, v.z);
+      }
+      list[0].computeVertexNormals();
+      H.parts.solid.push(list[0]);
+    }
+  }
+}
+const flip = (g: THREE.BufferGeometry) => {
+  const a = g.index!;
+  for (let i = 0; i < a.count; i += 3) {
+    const v = a.getX(i);
+    a.setX(i, a.getX(i + 1));
+    a.setX(i + 1, v);
+  }
+  return g;
+};
+
 /** The Tide Gate and the piers: always there. */
 export function buildBay(scene: THREE.Object3D, halos: Halos): void {
   const H = new Builder(PLACES.harbour, new Rng(11), halos);
+  quay(H);
   const a = H.on(H.frame(0, 72, 0, 0, 1, true));
   for (const s of [-1, 1]) {
     a(
@@ -113,10 +170,20 @@ export function buildBay(scene: THREE.Object3D, halos: Halos): void {
 // --- streets ------------------------------------------------------------------------------------------
 
 /** A flat box laid onto the curve of the world. */
-function bent(B: Builder, w: number, h: number, d: number, x: number, z: number, top: number, color: string): void {
+function bent(
+  B: Builder,
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  z: number,
+  top: number,
+  color: string,
+  finish: Finish,
+): void {
   const g = new THREE.BoxGeometry(w, h, d, 6, 1, 6);
   const list: THREE.BufferGeometry[] = [];
-  put(list, g, color, null, color);
+  put(list, g, color, null, color, undefined, 0, FINISH[finish]);
   const p = list[0].attributes.position;
   for (let i = 0; i < p.count; i++) {
     const at = dirAt(B.p, x + p.getX(i), z + p.getZ(i)).multiplyScalar(R + HARBOUR_LAND + top - h / 2 + p.getY(i));
@@ -134,8 +201,9 @@ function lamp(a: Make, x: number, z: number): void {
 function streets(B: Builder, map: CityMap): void {
   const blocks = blocksOf(map);
   for (const [x, z] of blocks) {
-    bent(B, 30.4, 0.5, 30.4, x, z, STREET_LIFT, "#4b5270");
-    bent(B, 21.6, 0.5, 21.6, x, z, SLAB_LIFT, "#a9a6b4");
+    bent(B, 30.4, 0.5, 30.4, x, z, STREET_LIFT, "#6a6a72", "asphalt");
+    bent(B, 21.6, 0.5, 21.6, x, z, SLAB_LIFT - 0.02, "#d5cfc8", "stone"); // the kerb
+    bent(B, 21, 0.5, 21, x, z, SLAB_LIFT, "#b9b0a8", "paving");
     const a = B.on(B.frame(x, z, SLAB_LIFT));
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) lamp(a, sx * 10.3, sz * 10.3);
   }
@@ -241,7 +309,7 @@ function awning(a: Make, w: number, d: number, color: string, y = 3.4): void {
 
 const RECIPES: Record<string, (a: Make, b: Building, rng: Rng) => void> = {
   tower,
-  home: tower,
+  home: townhouse,
   office: (a, b, rng) => {
     let { w, d } = b;
     const h = b.h / 4;
@@ -394,14 +462,7 @@ const RECIPES: Record<string, (a: Make, b: Building, rng: Rng) => void> = {
     for (const x of [-5, 0, 5]) a("solid", box(3.6, 3.8, 0.3), x ? "#e9765b" : "#f0b45a", x, 0, b.d / 2 + 0.04);
     a("glow", box(6, 0.8, 0.3), "#ffb347", 0, b.h * 0.6 + 0.8, b.d / 2 + 0.1);
   },
-  house: (a, b) => {
-    a("solid", box(b.w, 0.5, b.d), "#a59a94");
-    a("solid", box(b.w - 1, b.h * 0.62, b.d - 1), "#fbf0dc", 0, 0.5);
-    a("solid", gable(b.d + 1.6, b.h * 0.62, b.w + 0.8), "#c9563f", 0, 0.5 + b.h * 0.62, 0, Math.PI / 2, 1, "#f0a070");
-    for (const s of [-1, 1]) a("glow", box(1.7, 1.6, 0.15), "#ffd48a", s * 4, 1.8, b.d / 2 - 0.45);
-    a("solid", box(1.1, 3, 1.1), "#8a7a74", 3.6, b.h, -1);
-    doorway(a, b.d - 1, "#ffd48a");
-  },
+  house: cottage,
 };
 
 function shopfront(a: Make, b: Building, wall: string, cloth: string, roof: string): void {
@@ -446,7 +507,7 @@ function feature(a: Make, f: Feature): void {
       0,
       k,
     );
-    a("glow", cyl(2.9, 2.9, 0.1, 32), "#6fe6f2", 0, 0.5 * k, 0, 0, k);
+    a("water", cyl(2.9, 2.9, 0.1, 32), "#4fb4c4", 0, 0.5 * k, 0, 0, k);
     a(
       "solid",
       lathe(
@@ -475,9 +536,9 @@ function feature(a: Make, f: Feature): void {
     ])
       tree(a, x, z + 4, 0.8, true);
   } else if (f.kind === "pond") {
-    a("leaf", box(20.6, 0.1, 20.6), "#6fae55", 0, -0.02, 0, 0, 1, "#86c566");
+    a("lawn", box(20.6, 0.1, 20.6), "#6fae55", 0, -0.02, 0, 0, 1, "#86c566");
     a("solid", cyl(3.3, 3.4, 0.3, 28), "#cfc4b4", 0, 0, 0, 0, k);
-    a("glow", cyl(3, 3, 0.1, 28), "#5fc4d8", 0, 0.28 * k, 0, 0, [k, 1, k]);
+    a("water", cyl(3, 3, 0.1, 28), "#3f9fb4", 0, 0.28 * k, 0, 0, [k, 1, k]);
     for (const [x, z, s] of [
       [-9, -9, 1],
       [9, -9, 1.2],
@@ -489,7 +550,7 @@ function feature(a: Make, f: Feature): void {
       tree(a, x, z, s, z > 2);
   } else if (f.kind === "field") {
     const [w, d] = [f.w ?? 18, f.d ?? 13];
-    a("leaf", box(w, 0.1, d), "#58a558", 0, -0.01, 0, 0, 1, "#6cbc62");
+    a("lawn", box(w, 0.1, d), "#58a558", 0, -0.01, 0, 0, 1, "#6cbc62");
     for (const s of [-1, 1]) {
       a("solid", box(w - 1, 0.04, 0.14), "#ffffff", 0, 0.1, s * (d / 2 - 0.5), 0, 1, "#ffffff");
       a("solid", box(0.14, 0.04, d - 1), "#ffffff", s * (w / 2 - 0.5), 0.1, 0, 0, 1, "#ffffff");
@@ -534,7 +595,9 @@ export function buildTown(map: CityMap, halos: Halos): THREE.Group {
   streets(B, map);
   for (const b of map.buildings) {
     const recipe = RECIPES[b.style ?? "tower"] ?? tower;
-    recipe(B.on(B.frame(b.x, b.z, SLAB_LIFT, FACING[b.front ?? "s"] ?? 0)), b, new Rng(hashText(b.id)));
+    const at = B.frame(b.x, b.z, SLAB_LIFT, FACING[b.front ?? "s"] ?? 0);
+    recipe(B.on(at), b, new Rng(hashText(b.id)));
+    B.contact(at, b.w - 0.6, b.d - 0.6, 0.5, 1.6);
   }
   for (const f of map.features ?? []) feature(B.on(B.frame(f.x, f.z, SLAB_LIFT)), f);
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));
@@ -551,7 +614,7 @@ export function buildSite(site: Site, done: number, halos: Halos): THREE.Group {
   const a = B.on(B.frame(site.x, site.z, SLAB_LIFT));
   const [w, d, h] = [site.w ?? 16, site.d ?? 12, site.h ?? 1.2];
   if (site.kind === "street") {
-    a("solid", box(24 * Math.max(0.08, done), 0.25, 24), "#4b5270", 0, -0.2);
+    a("asphalt", box(24 * Math.max(0.08, done), 0.25, 24), "#6a6a72", 0, -0.2);
     a("solid", box(3, 1.6, 1.8), "#f0b45a", -4, 0, 3);
   } else {
     a("solid", box(w, 0.35, d), "#b8b0b8");

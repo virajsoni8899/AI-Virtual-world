@@ -1,9 +1,10 @@
 /** The ground and the sea: a coarse globe, plus a fine piece of ground under each place. */
 import * as THREE from "three";
 import { hide, mesh } from "./build";
-import { R, SPOTS, biome, dirAt, height, inside } from "./globe";
-import { GLSL, MAT, U } from "./look";
-import { C, V, ss } from "./maths";
+import { PLACES, R, SPOTS, biome, canalX, dirAt, height, inside, riverX } from "./globe";
+import { MAT } from "./look";
+import { C, V, mix, noise, ss } from "./maths";
+import { seaMat, stream } from "./water";
 
 const paint = C("#fff");
 const FACES: [THREE.Vector3, THREE.Vector3, THREE.Vector3][] = [
@@ -49,14 +50,16 @@ function surface(
   g.computeVertexNormals();
   return g;
 }
-/** Normals from the height itself, so neighbouring pieces meet without a seam. */
+/** Normals from the height itself, so neighbouring pieces meet without a seam. Steep ground also
+ * gets the ledges and hollows of broken rock, small enough to keep its outline. */
 function smooth(g: THREE.BufferGeometry, heightOf: (d: THREE.Vector3) => number): void {
   const p = g.attributes.position,
     nr = g.attributes.normal,
     a = V(0, 0, 0),
     b = V(0, 0, 0),
     c = V(0, 0, 0),
-    d = V(0, 0, 0);
+    d = V(0, 0, 0),
+    rough = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     d.fromBufferAttribute(p, i).normalize();
     const h = heightOf(d);
@@ -70,24 +73,25 @@ function smooth(g: THREE.BufferGeometry, heightOf: (d: THREE.Vector3) => number)
       y = hh(b);
     c.copy(d).addScaledVector(a, -x).addScaledVector(b, -y).normalize();
     nr.setXYZ(i, c.x, c.y, c.z);
+    const steep = ss(0.55, 1.3, Math.hypot(x, y));
+    rough[i] = steep;
+    if (steep > 0) {
+      c.fromBufferAttribute(p, i).multiplyScalar(0.1); // depends on height too, so ledges are not stripes
+      const push = (noise(c.x, c.y, c.z) * 1.5 + noise(c.x * 2.7, c.y * 2.7, c.z * 2.7) * 0.8) * steep;
+      c.fromBufferAttribute(nr, i).multiplyScalar(push);
+      p.setXYZ(i, p.getX(i) + c.x, p.getY(i) + c.y, p.getZ(i) + c.z);
+    }
   }
+  if (!rough.some((v) => v > 0)) return;
+  const fine = g.clone();
+  fine.computeVertexNormals();
+  for (let i = 0; i < p.count; i++)
+    if (rough[i] > 0) {
+      c.fromBufferAttribute(nr, i).lerp(d.fromBufferAttribute(fine.attributes.normal, i), rough[i]).normalize();
+      nr.setXYZ(i, c.x, c.y, c.z);
+    }
+  fine.dispose();
 }
-const seaMat = new THREE.ShaderMaterial({
-  uniforms: U,
-  vertexShader:
-    "attribute float depth;varying float vD;varying vec3 p;void main(){p=position;vD=depth;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}",
-  fragmentShader: `varying float vD;varying vec3 p;${GLSL}
-  void main(){vec3 up=normalize(p),v=normalize(cameraPosition-p);float far=distance(p,cameraPosition),near=smoothstep(900.,150.,far);
-  float w=n3(p*.045+uT*.12)*.6+n3(p*.16-uT*.2)*.4;float big=n3(p*.006);
-  vec3 c=mix(vec3(.02,.16,.40),vec3(.03,.27,.52),big*.7+w*.3);c=mix(c,vec3(.10,.62,.68),smoothstep(-26.,-3.,vD+w*5.));c=mix(c,vec3(.45,.88,.80),smoothstep(-6.,0.,vD+w*1.5)*.75);
-  float foam=smoothstep(.86,.97,sin(vD*1.5+uT*1.2+w*4.))*smoothstep(-8.,-1.,vD);c=mix(c,vec3(.95,1.,.98),foam*.6*near);
-  c=mix(c,vec3(.80,.93,.97),smoothstep(.70,.74,w)*.22*near);
-  float fr=pow(1.-max(dot(v,up),0.),3.5);c=mix(c,uHaze,fr*(.25+.45*uAir));
-  vec3 hv=normalize(uSun+v);float sp=pow(max(dot(normalize(up+(vec3(n3(p*.5+uT),n3(p*.5+9.-uT),n3(p*.5+21.))-.5)*.16*near),hv),0.),mix(90.,220.,near));
-  c=shade(c,p);c+=vec3(1.,.82,.55)*sp*.7*dayAt(p);gl_FragColor=vec4(air(c,p),1.);
-  #include <colorspace_fragment>
-}`,
-});
 /** Builds the whole ground and sea, pausing now and then so the page stays alive. */
 export async function buildLand(scene: THREE.Object3D, pause: () => Promise<void>): Promise<void> {
   for (const [n, a, b] of FACES) {
@@ -120,7 +124,12 @@ export async function buildLand(scene: THREE.Object3D, pause: () => Promise<void
       const t = u * 2 - 1;
       return S * (wide ? t * (0.4 + 0.6 * t * t) : t);
     };
-    const zOf = (v: number) => (v * 2 - 1) * S;
+    // and the cliff behind the village gets a third of the rows, being mostly height
+    const zOf = (v: number) => {
+      if (p.id !== "blossom") return (v * 2 - 1) * S;
+      if (v < 0.12) return mix(-S, -74, v / 0.12);
+      return v < 0.45 ? mix(-74, -60, (v - 0.12) / 0.33) : mix(-60, S, (v - 0.45) / 0.55);
+    };
     const n = wide ? 200 : 170;
     const g = surface(
       n,
@@ -135,6 +144,11 @@ export async function buildLand(scene: THREE.Object3D, pause: () => Promise<void
     smooth(g, height);
     hide(scene, mesh(g, MAT.ground), p.up, 0.2);
   }
+}
+/** The coarse sea is one sheet; the canal and the river run on top of it with a current. */
+export function buildStreams(scene: THREE.Object3D): void {
+  hide(scene, stream("canal", PLACES.harbour, canalX, [-168, 34], 7.4), PLACES.harbour.up, 0.2);
+  hide(scene, stream("river", PLACES.blossom, riverX, [-63, 104], 7.6), PLACES.blossom.up, 0.15);
 }
 function sea(dirOf: DirOf): THREE.BufferGeometry {
   const g = surface(34, dirOf, (d) => height(d)),

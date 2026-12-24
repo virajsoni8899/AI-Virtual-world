@@ -27,7 +27,15 @@ export function startStress(count: number): () => void {
       const [p, q] = [nodes.get(here)!, nodes.get(to)!];
       const eta_s = Math.hypot(q.x - p.x, q.z - p.z) / 1.4;
       at.set(id, to);
-      send("move_started", { agent: id, path: [[p.x, p.z], [q.x, q.z]], eta_s });
+      send("move_started", {
+        agent: id,
+        to: "the next corner",
+        path: [
+          [p.x, p.z],
+          [q.x, q.z],
+        ],
+        eta_s,
+      });
       setTimeout(() => send("arrived", { agent: id, x: q.x, z: q.z, place: null }), eta_s * 1000);
     }
   }, 1500);

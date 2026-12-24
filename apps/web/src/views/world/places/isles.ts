@@ -3,14 +3,17 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Builder, type Halos, type Kind, T, blob, box, cyl, dome, fall, hide, lathe, put, ring, taper } from "../build";
 import { PLACES } from "../globe";
+import { doorAt, inside, windowAt } from "../homes";
 import { MAT } from "../look";
 import { Rng, V, noise } from "../maths";
+import type { Motes } from "../motes";
 
 /** Turning sails, with the way they face when still. */
 export type Mill = [THREE.Object3D, THREE.Quaternion];
 
-export function buildIsles(scene: THREE.Object3D, halos: Halos): Mill[] {
+export function buildIsles(scene: THREE.Object3D, halos: Halos, motes: Motes): Mill[] {
   const rng = new Rng(958392107);
+  const fine = new Rng(80); // details, so that they never change where things stand
   const I = new Builder(PLACES.isles, rng, halos),
     IS = [
       [0, 0, 62, 24],
@@ -90,8 +93,10 @@ export function buildIsles(scene: THREE.Object3D, halos: Halos): Mill[] {
       if (i % 2) {
         b("solid", box(5, 4, 5), "#fbf6ec");
         b("solid", dome(3.6), rng.pick(["#3f8fc0", "#4fb3b0", "#f0a94a"]), 0, 4, 0, 0, 1, "#bfeaf0");
-        b("glow", box(1, 1.4, 0.15), "#ffd98a", 1.2, 1.3, 2.5);
-        b("glow", box(1, 1.4, 0.15), "#ffd98a", -1.2, 1.3, 2.5);
+        const home = inside(a, T(Math.cos(q) * d, top, Math.sin(q) * d, -q, k));
+        doorAt(home, 2.45, "#2f7f8a", "#f4efe6", { steps: 1, hood: false });
+        windowAt(home, fine, 1.7, 1.3, 2.42, 0.9, 1.3);
+        windowAt(home, fine, -1.7, 1.3, 2.42, 0.9, 1.3);
       } else {
         b("solid", cyl(0.3, 0.5, 4, 6), "#7a5a4a");
         b("leaf", blob(2.8), rng.pick(["#f29ab0", "#5fae62", "#f2c25a"]), 0, 5.4, 0, 0, [1, 0.8, 1], "#fff0c0");
@@ -145,6 +150,7 @@ export function buildIsles(scene: THREE.Object3D, halos: Halos): Mill[] {
       const q = 0.6 + x;
       fall(
         scene,
+        motes,
         m.clone().multiply(T(Math.sin(q) * r * 0.95, 0, Math.cos(q) * r * 0.95, q)),
         r * 0.05,
         -y,
@@ -202,6 +208,7 @@ export function buildIsles(scene: THREE.Object3D, halos: Halos): Mill[] {
         "#f4ead8",
       );
   }
+  motes.add("dust", I.frame(0, 0, 66, 0, 1, true), [60, 18, 50], 200, 0.12, 4);
   hide(scene, I.group(), I.p.up, 0.2);
   return mills;
 }

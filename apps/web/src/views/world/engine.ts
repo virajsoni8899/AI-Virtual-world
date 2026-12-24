@@ -2,34 +2,36 @@
 import * as THREE from "three";
 import { positionAt, useWorld, type AgentView, type CityMap, type Site } from "../../store/world";
 import { appearanceFor } from "./appearance";
-import { Halos, hides } from "./build";
-import { type Box, type Target, type ViewId, WorldCamera } from "./camera";
+import { Halos, TRIM_LAYER, hides } from "./build";
+import { type Box, SPACE, type Target, type ViewId, WorldCamera } from "./camera";
 import { Crowd, buildingOf } from "./crowd";
 import { PLACES, R, SPOTS, dirAt, height } from "./globe";
 import { groundHeight, townGround } from "./harbourMap";
 import { visibleTags, labelLevel, nearestPlaces } from "./labels";
-import { buildLand } from "./land";
+import { buildLand, buildStreams } from "./land";
+import { Lighting } from "./lighting";
 import { U } from "./look";
-import { C, V, clamp, ss } from "./maths";
+import { Rng, V, clamp } from "./maths";
+import { Motes } from "./motes";
 import { buildBlossom } from "./places/blossom";
 import { buildCanopy } from "./places/canopy";
 import { buildDesert } from "./places/desert";
 import { buildBay, buildSite, buildTown } from "./places/harbour";
 import { type Mill, buildIsles } from "./places/isles";
 import { buildSnow } from "./places/snow";
+import { PLANT_REACH, buildPlants } from "./plants";
 import { QualityController, TIERS, type Tier } from "./quality";
 import { DISPLAY_SCALE } from "./rig";
 import { type Sky, buildSky } from "./sky";
 import { buildTravel } from "./travel";
 import { plantTrees } from "./trees";
-import { anchors, useView } from "./view";
+import { anchors, clock, useView } from "./view";
 
-const DAY = C("#bfe0f0");
-const DUSK = C("#f0a088");
-const NIGHT = C("#1b2550");
 const Z = V(0, 0, 1);
 const CLICK_PX = 5;
 const PICK_PX = 30;
+const TRIM_REACH = 300; // beyond this height, small trim is thinner than a pixel
+const CLOCK_MS = 200; // how often the page hears about a running clock
 const pause = () => new Promise<void>((done) => setTimeout(done));
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -48,7 +50,11 @@ class Engine {
   private readonly crowd = new Crowd();
   private readonly quality = new QualityController();
   private tier: Tier | null = null;
+  private readonly light = new Lighting(this.scene);
   private sky!: Sky;
+  private plants: THREE.InstancedMesh[] = [];
+  private place: ViewId = "world";
+  private told = 0;
   private move!: (t: number) => void;
   private mills: Mill[] = [];
   private map: CityMap | null = null;
@@ -63,8 +69,6 @@ class Engine {
   private time = 0;
   private before = 0;
   private yawIndex = useWorld.getState().yawIndex;
-  private readonly shadowAt = V(9, 9, 9);
-  private shadowAlt = 0;
   private frames = 0;
   private since = 0;
   private statsOn = false;
@@ -76,6 +80,7 @@ class Engine {
   constructor() {
     this.gl = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.gl.shadowMap.autoUpdate = false;
+    this.gl.toneMapping = THREE.NeutralToneMapping;
     this.listen(this.gl.domElement);
   }
 
@@ -110,20 +115,24 @@ class Engine {
   private async build(): Promise<void> {
     const { scene } = this;
     const halos = new Halos();
+    const motes = new Motes(new Rng(77));
     while (!useWorld.getState().map) await new Promise((done) => setTimeout(done, 50));
     const map = useWorld.getState().map!;
     await buildLand(scene, pause);
+    buildStreams(scene);
     buildBay(scene, halos);
-    buildBlossom(scene, halos);
-    buildDesert(scene, halos);
-    buildSnow(scene, halos);
-    buildCanopy(scene, halos);
-    this.mills = buildIsles(scene, halos);
+    buildBlossom(scene, halos, motes);
+    buildDesert(scene, halos, motes);
+    buildSnow(scene, halos, motes);
+    const boughs = buildCanopy(scene, halos, motes);
+    this.mills = buildIsles(scene, halos, motes);
     await pause();
     plantTrees(scene, townGround(map));
+    await pause();
+    this.plants = buildPlants(scene, townGround(map), boughs);
     this.move = buildTravel(scene).move;
     this.sky = buildSky(scene);
-    scene.add(halos.points(), this.crowd.group);
+    scene.add(halos.points(), motes.points(), this.crowd.group);
     this.setMap(map);
     const want = new URLSearchParams(location.search).get("to");
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -145,7 +154,7 @@ class Engine {
     const halos = new Halos();
     this.town = [buildTown(map, halos), halos.points()];
     this.scene.add(...this.town);
-    this.shadowAt.set(9, 9, 9);
+    this.light.refresh();
   }
 
   private updateSites(list: readonly Site[], progress: Record<string, number>): void {
@@ -158,7 +167,7 @@ class Engine {
       const group = buildSite(site, done, new Halos());
       this.scene.add(group);
       this.sites.set(site.id, { group, step });
-      this.shadowAt.set(9, 9, 9);
+      this.light.refresh();
     }
   }
 
@@ -235,11 +244,7 @@ class Engine {
     const t = TIERS[tier];
     this.gl.setPixelRatio(Math.min(devicePixelRatio, t.dpr));
     this.gl.shadowMap.enabled = t.shadows;
-    this.sky.sun.castShadow = t.shadows;
-    if (t.shadows) this.sky.sun.shadow.mapSize.set(t.shadowMap, t.shadowMap);
-    this.sky.sun.shadow.map?.dispose();
-    this.sky.sun.shadow.map = null;
-    this.shadowAt.set(9, 9, 9);
+    this.light.setShadows(t.shadows ? t.shadowMap : 0);
     this.fit();
   }
 
@@ -275,15 +280,16 @@ class Engine {
     this.shown = Object.values(state.agents);
     const { camera } = this;
     const close = camera.pose.alt < 420 && camera.overHarbour() !== null;
-    const clock = performance.now();
-    this.crowd.update(this.shown, this.indoors, this.ground, clock, dt, close);
-    camera.update(dt, this.target(clock), this.boxes, !this.drag);
+    const at = performance.now();
+    this.crowd.update(this.shown, this.indoors, this.ground, at, dt, close, camera.pose.alt < 45);
+    camera.update(dt, this.target(at), this.boxes, !this.drag);
+    this.tell(at, dt);
     this.look();
     this.move(this.time);
     this.mills.forEach(([o, q], i) =>
       o.quaternion.copy(q).multiply(turn.setFromAxisAngle(Z, this.time * (0.5 + i * 0.07))),
     );
-    this.labels(clock);
+    this.labels(at);
     this.gl.render(this.scene, this.eye);
     if (++this.frames && now - this.since > 1000) {
       const { calls, triangles } = this.gl.info.render;
@@ -297,10 +303,33 @@ class Engine {
     }
   };
 
+  /** Move the clock on, and tell the page what it says. */
+  private tell(now: number, dt: number): void {
+    const { here } = this.camera;
+    if (here !== this.place) {
+      this.place = here;
+      this.ownTime(false);
+    }
+    clock.update(dt);
+    if (now - this.told < CLOCK_MS) return;
+    this.told = now;
+    const next = { minute: Math.floor(clock.shown * 60 + 1e-6), playing: clock.playing, chosen: clock.chosen };
+    const view = useView.getState();
+    if (view.minute !== next.minute || view.playing !== next.playing || view.chosen !== next.chosen)
+      useView.setState(next);
+  }
+
+  /** Show the hour that suits the place, unless the visitor has chosen one (`force` lets go of it). */
+  ownTime(force = true): void {
+    if (clock.chosen && !force) return;
+    clock.play(false);
+    clock.set((this.place === "world" ? SPACE : PLACES[this.place]).view.hour, false);
+  }
+
   /** Put the real camera, the light and the air where the pose says. */
   private look(): void {
     const { eye, focus, at, camera, sky } = this;
-    const { dir: up, alt, sun } = camera.pose;
+    const { dir: up, alt } = camera.pose;
     const p = (camera.pose.pitch * Math.PI) / 180;
     focus.copy(up).multiplyScalar(R + Math.max(0, height(up)) + camera.pose.lift);
     eye.position
@@ -316,32 +345,9 @@ class Engine {
     eye.updateMatrixWorld();
 
     U.uT.value = this.time;
-    U.uSun.value.copy(sun);
-    U.uAlt.value = alt;
-    U.uAir.value = 1 - ss(200, 1300, alt);
-    const e = up.dot(sun);
-    U.uHaze.value
-      .copy(NIGHT)
-      .lerp(DAY, ss(-0.16, 0.25, e))
-      .lerp(DUSK, Math.exp(-Math.pow((e - 0.02) * 5, 2)) * 0.7);
-    sky.sun.position.copy(focus).addScaledVector(sun, 420);
-    sky.sun.target.position.copy(focus);
-    sky.sun.target.updateMatrixWorld();
-    sky.hemi.position.copy(up);
-    if (
-      this.shadowAt.distanceTo(focus) > Math.max(2, alt * 0.03) ||
-      Math.abs(this.shadowAlt - alt) > alt * 0.1 ||
-      camera.flying
-    ) {
-      this.shadowAt.copy(focus);
-      this.shadowAlt = alt;
-      const s = clamp(alt * 1.25, 60, 260);
-      const c = sky.sun.shadow.camera;
-      Object.assign(c, { left: -s, right: s, top: s, bottom: -s, near: 60, far: 800 });
-      c.updateProjectionMatrix();
-      this.gl.shadowMap.needsUpdate = alt < 700;
-      sky.sun.shadow.intensity = 1 - ss(350, 650, alt);
-    }
+    U.uPx.value = this.gl.domElement.height / (2 * Math.tan((eye.fov * Math.PI) / 360));
+    if (this.light.update(clock.hour, focus, up, alt, camera.flying)) this.gl.shadowMap.needsUpdate = true;
+    this.gl.toneMappingExposure = this.light.exposure;
 
     at.copy(eye.position).normalize();
     const edge = Math.acos(Math.min(1, R / eye.position.length())) + 0.28;
@@ -351,6 +357,13 @@ class Engine {
     for (const s of this.sites.values()) s.group.visible = town;
     sky.puffs.visible = alt < 900;
     sky.shell.visible = alt > 330;
+    sky.rays.visible = alt < 420 && U.uRays.value > 0.02;
+    const tier = TIERS[this.tier ?? "high"];
+    if (tier.trim && alt < TRIM_REACH) this.eye.layers.enable(TRIM_LAYER);
+    else this.eye.layers.disable(TRIM_LAYER);
+    const near = alt < PLANT_REACH + 95 && tier.plants;
+    for (const o of this.plants)
+      o.visible = near && o.boundingSphere!.distanceToPoint(eye.position) < (o.userData.reach as number);
   }
 
   // --- labels ----------------------------------------------------------------------------------------

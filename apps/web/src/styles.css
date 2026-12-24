@@ -196,3 +196,23 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
   .feed { display: none; }
   .places { left: 16px; }
 }
+
+/* --- time of day --- */
+.timepanel { position: absolute; top: 14px; right: 16px; width: 292px; display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; font-size: 13px; color: #dfe5f6; background: var(--panel); }
+.timepanel header { display: flex; align-items: center; gap: 8px; }
+.timepanel b { font-size: 18px; font-variant-numeric: tabular-nums; color: #fff; }
+.timepanel span { flex: 1; white-space: nowrap; }
+.timepanel select { max-width: 74px; padding: 3px 4px; border: 0; border-radius: 6px; font: inherit; font-size: 12px; color: inherit; background: #1a2750; }
+.timepanel input { width: 100%; height: 22px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.timepanel input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #0d1a4c, #1c2a62 20%, #f2a08c 26%, #8cc4ee 36%, #4a9be6 52%, #a8cbe6 66%, #ffbc5e 73%, #ff7e44 77%, #6a4c8c 81%, #14225a 87%, #0d1a4c); }
+.timepanel input::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #0d1a4c, #1c2a62 20%, #f2a08c 26%, #8cc4ee 36%, #4a9be6 52%, #a8cbe6 66%, #ffbc5e 73%, #ff7e44 77%, #6a4c8c 81%, #14225a 87%, #0d1a4c); }
+.timepanel input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0008; }
+.timepanel input::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0008; }
+.timepanel div { display: flex; flex-wrap: wrap; gap: 4px; }
+.timepanel button { padding: 4px 8px; border: 0; border-radius: 6px; font: inherit; font-size: 12px; color: #dfe5f6; background: #1a2750; cursor: pointer; }
+.timepanel button:hover { background: #26386f; }
+.timepanel .play { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: #101a38; background: #f4f7ff; }
+.timepanel .play svg { width: 12px; fill: currentColor; }
+.timepanel .own { background: none; text-decoration: underline; }
+.timepanel :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 760px) { .timepanel { width: 236px; } .timepanel div { display: none; } }

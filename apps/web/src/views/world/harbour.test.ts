@@ -51,7 +51,7 @@ describe("the town", () => {
     const town = buildTown(map, new Halos());
     const box = new THREE.Box3().setFromObject(town);
     expect(Number.isFinite(box.min.x + box.max.y)).toBe(true);
-    expect(town.children.length).toBe(5); // one mesh per material
+    expect(town.children.length).toBeLessThanOrEqual(8); // one mesh per material, not per building
   });
 
   it("draws the same town again for the same map", () => {

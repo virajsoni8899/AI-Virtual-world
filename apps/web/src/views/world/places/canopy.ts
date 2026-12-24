@@ -1,11 +1,18 @@
 /** Canopy Town: homes wound around one giant tree. */
 import * as THREE from "three";
-import { Builder, type Halos, type Make, T, ball, blob, box, cyl, dome, hide, taper } from "../build";
+import { Builder, type Halos, type Make, T, ball, blob, box, cyl, dome, hide, ring, taper } from "../build";
 import { PLACES } from "../globe";
+import { doorAt, inside, windowAt } from "../homes";
 import { Rng, TAU } from "../maths";
+import type { Motes } from "../motes";
 
-export function buildCanopy(scene: THREE.Object3D, halos: Halos): void {
+/** A mass of leaves: where its middle is, and how big. */
+export type Bough = [x: number, y: number, z: number, r: number];
+
+export function buildCanopy(scene: THREE.Object3D, halos: Halos, motes: Motes): Bough[] {
+  const boughs: Bough[] = [];
   const rng = new Rng(153663385);
+  const fine = new Rng(79); // details, so that they never change where things stand
   const K = new Builder(PLACES.canopy, rng, halos),
     a = K.on(K.frame(0, 0, -4)),
     trunk = (y: number) => 11 * Math.pow(1 - y / 150, 1.3) + 3 + 9 * Math.exp(-y / 9),
@@ -56,13 +63,16 @@ export function buildCanopy(scene: THREE.Object3D, halos: Halos): void {
     a("solid", taper([[lean(y), y, 0], [lean(y) + X * l * 0.5, y + 6, Z * l * 0.5], e], 3.2, 0.9, 12, 7), "#8a6248");
     for (let j = 0; j < 4; j++) {
       const r = rng.range(9, 15);
+      const color = rng.pick(["#3d9150", "#4ea654", "#6bb956", "#2f8250"]);
+      const [x, up, z] = [e[0] + rng.range(-9, 9), e[1] + rng.range(-2, 7), e[2] + rng.range(-9, 9)];
+      boughs.push([x, up - 4, z, r]);
       a(
         "leaf",
         blob(r),
-        rng.pick(["#3d9150", "#4ea654", "#6bb956", "#2f8250"]),
-        e[0] + rng.range(-9, 9),
-        e[1] + rng.range(-2, 7),
-        e[2] + rng.range(-9, 9),
+        color,
+        x,
+        up,
+        z,
         rng.range(0, 6),
         [1.25, 0.62, 1.25],
         rng.pick(["#b6dd72", "#9ad46c", "#d8e67e"]),
@@ -81,11 +91,17 @@ export function buildCanopy(scene: THREE.Object3D, halos: Halos): void {
       a("glow", ball(0.5, 7), "#ffcf6b", lean(y) + Math.cos(q) * (trunk(y) + 5), y + 3, Math.sin(q) * (trunk(y) + 5));
   }
   const hut = (b: Make, k = 1) => {
-    b("solid", cyl(5.6 * k, 4 * k, 1, 14), "#c4935c", 0, -1, 0);
-    b("solid", cyl(3.6 * k, 3.3 * k, 4.2 * k, 12), rng.pick(["#f3dfb4", "#e8c994", "#f6e8cc"]));
+    b("wood", cyl(5.6 * k, 4 * k, 1, 14), "#a97a4c", 0, -1, 0);
+    for (let i = 0; i < 12; i++) {
+      const q = (i / 12) * TAU;
+      b("wood", cyl(0.07, 0.09, 1.1, 5), "#7a5236", Math.sin(q) * 5.3 * k, 0, Math.cos(q) * 5.3 * k);
+      b("wood", box(0.26, 4.2 * k, 0.2), "#6a4630", Math.sin(q) * 3.5 * k, 0, Math.cos(q) * 3.5 * k, q);
+    }
+    b("wood", ring(5.3 * k, 0.07, 28).rotateX(Math.PI / 2), "#7a5236", 0, 1.1, 0);
+    b("plaster", cyl(3.6 * k, 3.3 * k, 4.2 * k, 12), rng.pick(["#f3dfb4", "#e8c994", "#f6e8cc"]));
     b(
-      "leaf",
-      new THREE.ConeGeometry(5.6 * k, 4.8 * k, 12),
+      "thatch",
+      new THREE.ConeGeometry(5.6 * k, 4.8 * k, 14, 1),
       rng.pick(["#e0803f", "#4f9f5a", "#c9563f", "#e3b04a"]),
       0,
       6.5 * k,
@@ -95,15 +111,8 @@ export function buildCanopy(scene: THREE.Object3D, halos: Halos): void {
       "#f7dc8c",
     );
     for (let i = 0; i < 3; i++)
-      b(
-        "glow",
-        box(1.1 * k, 1.5 * k, 0.2),
-        "#ffd277",
-        Math.sin(i * 2.1) * 3.5 * k,
-        1.2 * k,
-        Math.cos(i * 2.1) * 3.5 * k,
-        i * 2.1,
-      );
+      if (i) windowAt(inside(b, T(0, 0, 0, i * 2.1)), fine, 0, 1.3 * k, 3.36 * k, 1.1, 1.4, { trim: "#6a4630" });
+      else doorAt(b, 3.36 * k, "#8a5a38", "#6a4630", { steps: 0, hood: false });
   };
   for (let i = 0; i < 13; i++) {
     const t = (i + 0.7) / 13.5,
@@ -172,5 +181,9 @@ export function buildCanopy(scene: THREE.Object3D, halos: Halos): void {
       );
     }
   }
+  motes.add("firefly", K.frame(0, 0, 6), [58, 6, 58], 420, 0.38, 3);
+  motes.add("firefly", K.frame(0, 0, 45), [24, 34, 24], 160, 0.38, 3);
+  motes.add("dust", K.frame(0, 0, 30), [55, 30, 55], 320, 0.13, 5);
   hide(scene, K.group(), K.p.up, 0.2);
+  return boughs;
 }

@@ -1,78 +1,82 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import type { AgentView } from "../../store/world";
-import { walkPose } from "./appearance";
-import { BASE_HEIGHT_M, HAIR_PARTS, growCapacity, partTransforms } from "./rig";
+import { BONES, HEAD, HEIGHT_M, type Joints, footDrop, growCapacity, poseFor, setBones } from "./rig";
 
-const agent = (over: Partial<AgentView> = {}): AgentView => ({
-  id: "agt_1",
-  name: "Wren",
-  x: 10,
-  z: -5,
-  place: null,
-  activity: "idle",
-  path: [],
-  startedAt: 0,
-  etaS: 0,
-  speech: null,
-  emote: null,
-  lastSaid: [],
-  ...over,
-});
+/** Where a point of the standing body ends up in a pose. */
+function moved(pose: Joints, bone: (typeof BONES)[number], at: [number, number, number]): THREE.Vector3 {
+  const rows = new Float32Array(BONES.length * 12);
+  setBones(pose, rows, 0);
+  const o = BONES.indexOf(bone) * 12;
+  const [x, y, z] = at;
+  const row = (k: number) => rows[o + k] * x + rows[o + k + 1] * y + rows[o + k + 2] * z + rows[o + k + 3];
+  return new THREE.Vector3(row(0), row(4), row(8));
+}
+const stand = poseFor("idle", 0, 0, 0, {});
+const ANKLE: [number, number, number] = [0.09, 0.09, 0];
+const HAND: [number, number, number] = [0.235, 0.82, 0];
 
-describe("partTransforms", () => {
-  const still = walkPose(0, 0);
-
-  it("has anime proportions: about four heads tall", () => {
-    const t = partTransforms(agent(), still, 0, 1, "short");
-    const head = t.head!;
-    const headDiameter = head.scale[1];
-    expect(BASE_HEIGHT_M / headDiameter).toBeGreaterThan(3.6);
-    expect(BASE_HEIGHT_M / headDiameter).toBeLessThan(4.4);
-    expect(head.pos[1] + headDiameter / 2).toBeCloseTo(BASE_HEIGHT_M, 1);
+describe("the body", () => {
+  it("has natural proportions: seven to eight heads tall", () => {
+    const heads = HEIGHT_M / HEAD.height;
+    expect(heads).toBeGreaterThan(6.8);
+    expect(heads).toBeLessThan(8);
   });
 
-  it("stands where the agent is", () => {
-    const t = partTransforms(agent(), still, 0, 1, "short");
-    expect(t.torso!.pos[0]).toBeCloseTo(10);
-    expect(t.torso!.pos[2]).toBeCloseTo(-5);
+  it("stands upright with both feet on the ground", () => {
+    expect(moved(stand, "shinR", ANKLE).y).toBeCloseTo(0.09, 1);
+    expect(moved(stand, "head", [0, HEIGHT_M, 0]).y).toBeCloseTo(HEIGHT_M, 1);
   });
 
   it("swings the legs in opposition while walking", () => {
-    const t = partTransforms(agent({ activity: "walking" }), walkPose(Math.PI / 2, 1), 0, 1, "short");
-    expect(t.thighL!.rotX).toBeCloseTo(-t.thighR!.rotX);
-    expect(Math.abs(t.thighL!.rotX)).toBeGreaterThan(0.3);
+    const p = poseFor("walking", Math.PI / 2, 1, 0, {});
+    expect(Math.sign(p.thighL)).toBe(-Math.sign(p.thighR));
+    expect(Math.abs(p.thighL - p.thighR)).toBeGreaterThan(0.6);
   });
 
-  it("sitting lowers the hips by about 0.45 m", () => {
-    const standing = partTransforms(agent(), still, 0, 1, "short");
-    const sitting = partTransforms(agent({ activity: "sitting" }), still, 0, 1, "short");
-    expect(standing.hips!.pos[1] - sitting.hips!.pos[1]).toBeCloseTo(0.45, 1);
+  it("never bends a knee or an elbow the wrong way", () => {
+    for (let i = 0; i < 60; i++)
+      for (const a of ["walking", "idle", "sitting", "playing", "reading", "eating", "working"] as const) {
+        const p = poseFor(a, i * 0.21, 1, i * 0.37, { talking: i % 2 === 0 });
+        expect(Math.min(p.shinL, p.shinR)).toBeGreaterThanOrEqual(0);
+        expect(Math.max(p.foreL, p.foreR)).toBeLessThanOrEqual(0);
+      }
   });
 
-  it("shows exactly one hairstyle", () => {
-    const t = partTransforms(agent(), still, 0, 1, "twin");
-    const shown = HAIR_PARTS.filter((p) => t[p] !== null);
-    expect(shown).toEqual(["hairTwin"]);
+  it("keeps a foot on the ground through the whole step, and none below it", () => {
+    for (let i = 0; i < 40; i++) {
+      const p = poseFor("walking", (i / 40) * Math.PI * 2, 1, 0, {});
+      const low = Math.min(moved(p, "shinL", [-0.09, 0.09, 0]).y, moved(p, "shinR", ANKLE).y);
+      expect(low).toBeGreaterThan(0.05);
+      expect(low).toBeLessThan(0.13);
+    }
   });
 
-  it("turns with the heading", () => {
-    const a = partTransforms(agent({ x: 0, z: 0 }), still, 0, 1, "short");
-    const b = partTransforms(agent({ x: 0, z: 0 }), still, Math.PI / 2, 1, "short");
-    // the eyes sit in front of the face: +z at heading 0, +x at heading 90°
-    expect(a.eyes!.pos[2]).toBeGreaterThan(0.05);
-    expect(b.eyes!.pos[0]).toBeGreaterThan(0.05);
+  it("sits with level thighs and feet at the ground", () => {
+    const p = poseFor("sitting", 0, 0, 0, {});
+    expect(moved(p, "hips", [0, 0.93, 0]).y).toBeLessThan(0.6);
+    expect(moved(p, "shinR", [0.09, 0.5, 0]).z).toBeGreaterThan(0.3); // knees in front
+    expect(moved(p, "shinR", ANKLE).y).toBeLessThan(0.16);
   });
 
-  it("scales with the agent's height", () => {
-    const tall = partTransforms(agent(), still, 0, 1.08, "short");
-    expect(tall.head!.pos[1]).toBeGreaterThan(partTransforms(agent(), still, 0, 1, "short").head!.pos[1]);
+  it("waves with a hand above the shoulder", () => {
+    const p = poseFor("idle", 0, 0, 0.4, { emote: "wave" });
+    expect(moved(p, "foreR", HAND).y).toBeGreaterThan(1.5);
+  });
+
+  it("moves the hands while talking", () => {
+    const [a, b] = [0, 0.9].map((t) => moved(poseFor("idle", 0, 0, t, { talking: true }), "foreR", HAND));
+    expect(a.distanceTo(b)).toBeGreaterThan(0.02);
+  });
+
+  it("measures how far a bent leg reaches", () => {
+    expect(footDrop(0, 0)).toBeGreaterThan(footDrop(-0.5, 0.6));
   });
 });
 
 describe("growCapacity", () => {
-  it("packCrowd hides unused instances", () => {
+  it("grows in powers of two and never shrinks", () => {
     expect(growCapacity(0, 32)).toBe(32);
-    expect(growCapacity(50, 32)).toBe(64); // grows in powers of two
-    expect(growCapacity(3, 64)).toBe(64); // never shrinks: unused slots are hidden, not removed
+    expect(growCapacity(50, 32)).toBe(64);
+    expect(growCapacity(3, 64)).toBe(64);
   });
 });
