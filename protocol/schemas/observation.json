@@ -423,6 +423,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "title": "Location"
         },
         "money": {
@@ -464,7 +465,6 @@
       "required": [
         "id",
         "name",
-        "location",
         "pos",
         "state"
       ],

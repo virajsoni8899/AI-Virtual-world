@@ -64,7 +64,7 @@ class Duty(_Model):
 class SelfView(_Model):
     id: str
     name: str
-    location: str | None
+    location: str | None = None  # None: not at a named place, e.g. on the way
     pos: Pos
     state: str
     needs: dict[str, int] = Field(default_factory=dict)  # 0 (desperate) to 100 (full)

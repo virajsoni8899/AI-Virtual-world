@@ -166,7 +166,7 @@ export interface SelfView {
   duty?: Duty | null;
   home?: string | null;
   id: string;
-  location: string | null;
+  location?: string | null;
   money?: number;
   name: string;
   needs?: {

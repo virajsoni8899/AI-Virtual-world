@@ -148,7 +148,7 @@ class Agent:
         try:
             msg = _server_adapter.validate_json(raw)
         except ValueError:
-            log.debug("ignoring message: %s", raw)
+            log.warning("ignoring a message this SDK cannot read: %.300s", raw)
             return
         if isinstance(msg, Ping):
             if self._ws is not None:

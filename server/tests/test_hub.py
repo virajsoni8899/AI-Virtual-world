@@ -7,6 +7,7 @@ from agentworld_server.gateway.hub import Hub
 from agentworld_server.persistence.memory import MemoryStore
 from agentworld_server.world.city import City, load_city
 from agentworld_server.world.sim import Intent, TickResult, World
+from awp import Observation
 
 A = "agt_A"
 
@@ -219,3 +220,14 @@ async def test_agent_gets_a_fresh_view_when_its_activity_ends() -> None:
     await settle()
     ended = next(k for k, m in enumerate(conn.sent) if m.get("event") == "activity_ended")
     assert conn.sent[ended + 1]["type"] == "observation"
+
+
+async def test_an_agent_between_places_can_read_what_it_sees(tiny_city: City) -> None:
+    hub = Hub(World(tiny_city), MemoryStore(), tick_s=0.1)
+    hub.world.spawn("agt_walker", "Walker")
+    hub.world.submit(Intent("agt_walker", "i1", "move", {"to": "loc:c"}))
+    await hub.tick_once()
+    await hub.tick_once()
+    seen = Observation.model_validate_json(hub.observation("agt_walker"))
+    assert seen.self_.state == "walking"
+    assert seen.self_.location is None

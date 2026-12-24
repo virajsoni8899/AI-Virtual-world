@@ -1,10 +1,13 @@
 import json
 import re
 from datetime import UTC, datetime
+from typing import get_args
 
 import pytest
+from pydantic import BaseModel
 
 from awp import (
+    ALL_MESSAGES,
     Ack,
     Act,
     Capabilities,
@@ -175,3 +178,26 @@ def test_observation_heard_speech_alias() -> None:
         age_s=0.0,
     )
     assert json.loads(dump(line))["from"] == {"id": "agt_A", "name": "Wren"}
+
+
+def test_a_field_that_may_be_none_may_also_be_missing() -> None:
+    """``dump`` leaves out ``None``, so such a field, if required, could not be read back."""
+    todo: list[type[BaseModel]] = [*ALL_MESSAGES]
+    seen: set[type[BaseModel]] = set()
+    bad = []
+    while todo:
+        model = todo.pop()
+        if model in seen:
+            continue
+        seen.add(model)
+        for name, field in model.model_fields.items():
+            args = get_args(field.annotation)
+            if type(None) in args and field.is_required():
+                bad.append(f"{model.__name__}.{name}")
+            todo += [
+                t
+                for t in (field.annotation, *args)
+                if isinstance(t, type) and issubclass(t, BaseModel)
+            ]
+    assert SelfView in seen
+    assert bad == []
