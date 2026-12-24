@@ -13,17 +13,22 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from memory import Meeting
+
 from awp import BUILD_NAME_MAX_CHARS, EMOTE_KINDS, SAY_MAX_CHARS, VERBS, JobView, Observation
 
 THINK_EVERY_S = 15.0
 HEARING_RADIUS_M = 15.0  # the world: outdoors, speech carries 15 m
 GATHERING_PLACE = "loc:plaza"
+LONELY_BELOW = 60  # go and look for people once company has dropped this far
 WORTH_IT_BELOW = 75  # offer an activity once the need it fills has dropped this far
 CRITICAL_BELOW = 15  # food or energy this low cannot wait any longer
 BUILD = "build_"  # do=build_cafe has a café built
 BREAK_BELOW = 30  # food or energy this low comes before duty
 
 NEED_OF = {"eat": "food", "sleep": "energy", "play": "fun", "read": "fun", "relax": "fun"}
+COMPANY = "find_company"
+NEED_OF[COMPANY] = "social"
 FEELINGS = {
     "food": ("very hungry", "getting hungry"),
     "energy": ("exhausted", "getting tired"),
@@ -93,6 +98,25 @@ def _builds(obs: Observation) -> list[str]:
     ]
 
 
+def _in_earshot(obs: Observation) -> bool:
+    return any(a.distance_m <= HEARING_RADIUS_M for a in obs.nearby_agents)
+
+
+def _lonely(obs: Observation) -> bool:
+    return obs.self_.needs.get("social", 100) < LONELY_BELOW and not _in_earshot(obs)
+
+
+def _hungry_or_tired(obs: Observation) -> bool:
+    return min(obs.self_.needs.get(n, 100) for n in ("food", "energy")) < BREAK_BELOW
+
+
+def _where_company_is(obs: Observation) -> str | None:
+    """Someone in sight, else the place where everybody passes through."""
+    if obs.nearby_agents:
+        return min(obs.nearby_agents, key=lambda a: a.distance_m).id
+    return next((p.id for p in obs.places if p.id == GATHERING_PLACE), None)
+
+
 def options(obs: Observation) -> list[str]:
     """The needs, work and duty choices that make sense right now, most pressing first."""
     offered = {v for p in obs.places for v in p.verbs}
@@ -103,6 +127,8 @@ def options(obs: Observation) -> list[str]:
     verbs = [
         v for v in VERBS if v in offered and needs.get(NEED_OF.get(v, ""), 100) < WORTH_IT_BELOW
     ]
+    if _lonely(obs) and _where_company_is(obs):
+        verbs.append(COMPANY)
     verbs.sort(key=lambda v: needs[NEED_OF[v]])
     duty = obs.self_.duty
     if duty and any(p.id == duty.next for p in obs.places):
@@ -114,9 +140,8 @@ def options(obs: Observation) -> list[str]:
     return [*verbs, *_builds(obs)]
 
 
-def decision_schema(obs: Observation) -> dict[str, Any]:
-    """The answer format for this moment: only things the agent can actually do are listed."""
-    schema = copy.deepcopy(DECISION_SCHEMA)
+def _cannot_wait(obs: Observation) -> list[str]:
+    """Needs so pressing that nothing else is on offer."""
     choices = options(obs)
     # Small models chat on while starving. They may still say something first, but then they go.
     cannot_wait = [
@@ -125,6 +150,26 @@ def decision_schema(obs: Observation) -> dict[str, Any]:
     starving = obs.self_.needs.get("food", 100) < CRITICAL_BELOW
     if not cannot_wait and starving and "eat" not in choices and "work" in choices:
         cannot_wait = ["work"]  # no money for food: earn it
+    return cannot_wait
+
+
+def decision_schema(
+    obs: Observation, meeting: Meeting | None = None, *, settling: bool = False
+) -> dict[str, Any]:
+    """The answer format for this moment: only things the agent can actually do are listed.
+
+    ``settling``: an invitation is being talked over, so nobody walks off just now.
+    """
+    schema = copy.deepcopy(DECISION_SCHEMA)
+    choices = options(obs)
+    cannot_wait = _cannot_wait(obs)
+    if meeting and not cannot_wait:
+        go = ["keep_promise", "break_promise"]
+        schema["properties"]["do"]["enum"] = go if meeting.time_to_go else ["emote", "wait"]
+        return schema
+    if settling and not cannot_wait:
+        schema["properties"]["do"]["enum"] = ["emote", "wait"]
+        return schema
     if not cannot_wait and any(c.startswith(BUILD) for c in choices):
         schema["properties"]["name_it"] = {
             "type": "string",
@@ -158,12 +203,19 @@ it and do it. "work" takes you to a job from "jobs" (put its place in "go_to" to
 earns coins; meals cost coins. "build_cafe", "build_house" and so on have something new built \
 that is yours (name it in "name_it"), and "build_street" makes the city bigger. These cost the \
 coins in "building_costs": save up by working, then help build it. \
-"patrol" walks to the next stop of your round. "move" walks to "go_to" (a place, object or agent \
-id). "emote": wave, nod, laugh, cheer, shrug, sit (next to a bench), stand. "wait".
+"find_company" goes where people are. "patrol" walks to the next stop of your round. \
+"move" walks to "go_to" (a place, object or agent id). \
+"emote": wave, nod, laugh, cheer, shrug, sit (next to a bench), stand. "wait".
 
 You have a life: "feeling" says how you are. When you are hungry, tired or bored, do something \
 about it, and feel free to tell people or invite them along. When you are lonely, talk to people. \
 If you have a duty, it is your job: keep at it between chats.
+
+You have a memory: "you_remember" is what you know about people from earlier. Use it: pick up \
+where you left off, and don't ask what they already told you. When you invite someone, name the \
+place ("Want to meet at the Park in 5 minutes?"). When someone invites you, clearly say yes or no. \
+A yes is a promise ("your_promises"). When it is time to go, choose "keep_promise" or \
+"break_promise"; people remember which.
 
 Only people in "can_hear_you" hear you; if it is empty, walk somewhere to find people. Stay in \
 character. Speak like a person, briefly (one or two sentences). If someone talks to you, \
@@ -185,7 +237,9 @@ class Decision:
 WAIT = Decision("wait")
 
 
-def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[dict[str, str]]:
+def build_messages(
+    persona: str, obs: Observation, memory: list[str], remembered: dict[str, Any] | None = None
+) -> list[dict[str, str]]:
     b = obs.building
     situation = {
         "you": {
@@ -241,6 +295,7 @@ def build_messages(persona: str, obs: Observation, memory: list[str]) -> list[di
             }
             for s in obs.recent_speech
         ],
+        **(remembered or {}),
         "your_recent_actions": memory[-6:],
     }
     return [
@@ -301,6 +356,8 @@ def _pursue(
         return None
     if choice == "patrol" and obs.self_.duty:
         return Decision("move", {"to": obs.self_.duty.next}, reason)
+    if choice == COMPANY:
+        return Decision("move", {"to": _where_company_is(obs)}, reason)
     if choice == "work":
         jobs = _open_jobs(obs)
         wanted = next((j for j in jobs if j.place == go_to), jobs[0])
@@ -324,7 +381,14 @@ def _pursue(
     return Decision("move", {"to": nearest.id}, reason, then=choice)
 
 
-def parse_decision(raw: str, obs: Observation, memory: list[str] | None = None) -> Decision:
+def parse_decision(
+    raw: str,
+    obs: Observation,
+    memory: list[str] | None = None,
+    meeting: Meeting | None = None,
+    *,
+    settling: bool = False,
+) -> Decision:
     """The model's answer as one action the world will accept, or ``wait``.
 
     ``memory`` holds the agent's recent action notes; a line it said recently is not repeated.
@@ -337,12 +401,29 @@ def parse_decision(raw: str, obs: Observation, memory: list[str] | None = None) 
         return WAIT
     if "say" in data or "do" in data:  # speech-first format -> the classic one below
         reason = str(data.get("thought") or "")[:200]
-        pursuit = _pursue(str(data.get("do")), obs, reason, data.get("go_to"), data.get("name_it"))
+        if meeting and not _cannot_wait(obs):
+            if not _in_earshot(obs):
+                data = {**data, "say": ""}  # going or waiting: don't wander off to find company
+            pursuit = _meet(str(data.get("do")), meeting, reason)
+        elif settling and not _cannot_wait(obs):
+            pursuit = None
+        else:
+            pursuit = _pursue(
+                str(data.get("do")), obs, reason, data.get("go_to"), data.get("name_it")
+            )
         if pursuit:
             spoken = _parse_action({**data, "do": "wait"}, obs, memory)
             # with nobody in earshot speech turns into a walk; the pursuit is the better walk
             return replace(spoken, follow=pursuit) if spoken.action == "say" else pursuit
     return _parse_action(data, obs, memory)
+
+
+def _meet(choice: str, meeting: Meeting, reason: str) -> Decision | None:
+    if meeting.time_to_go and choice == "keep_promise":
+        return Decision("move", {"to": meeting.promise.place}, reason)
+    if meeting.time_to_go and choice == "break_promise":
+        return Decision("break_promise", {}, reason)
+    return None if choice in ("emote", "wait") else WAIT
 
 
 def _parse_action(data: dict[str, Any], obs: Observation, memory: list[str] | None) -> Decision:
@@ -382,6 +463,8 @@ def _parse_action(data: dict[str, Any], obs: Observation, memory: list[str] | No
             if obs.nearby_agents:
                 nearest = min(obs.nearby_agents, key=lambda a: a.distance_m)
                 return Decision("move", {"to": nearest.id}, "walk over to talk")
+            if _lonely(obs) and obs.self_.location == GATHERING_PLACE and not _hungry_or_tired(obs):
+                return WAIT  # give people a chance to pass by
             # Nobody around: get on with life, most pressing thing first.
             for choice in options(obs):
                 if life := _pursue(choice, obs, "nobody to talk to"):
@@ -410,8 +493,11 @@ def _parse_action(data: dict[str, Any], obs: Observation, memory: list[str] | No
             if to not in agents:
                 return WAIT
             params["to"] = to
-        if "to" not in params and len(listeners) == 1:  # the only person who can hear you
-            params["to"] = listeners[0].id
+        if "to" not in params:  # "Hey Maya, ..." or the only person who can hear you
+            named = [a for a in listeners if re.search(rf"\b{re.escape(a.name)}\b", text, re.I)]
+            meant = named or listeners
+            if len(meant) == 1:
+                params["to"] = meant[0].id
         reply_to = data.get("reply_to")
         heard = {s.seq for s in obs.recent_speech}
         if isinstance(reply_to, int) and reply_to in heard:

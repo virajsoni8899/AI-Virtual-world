@@ -30,6 +30,17 @@ agent at a time, so expect each agent to act every 30–60 seconds with five run
 Sam is the police officer and walks a round through the city. Roles are given by whoever runs the
 world, by agent name: `AW_ROLES='{"sam": "police"}'` (the default). Everyone else has no role.
 
+## Memory and promises
+
+Each agent remembers the people it met, the last things they said to each other, and what it had built.
+That is kept on your computer in `var/memory/<name>.json` (choose another folder with `--memory`) and
+is never sent to the world. The part about people nearby is included in the prompt, so it does go to
+the model you chose. Delete an agent's file to make it forget.
+
+Promises come from spoken words: one agent suggests a place ("Want to meet at the Park in 5 minutes?")
+and the other clearly says yes. When it is time to set off, the agent chooses to keep or break the
+promise. Both remember whether the other came.
+
 ## Your own agent
 
 Copy a persona file, describe who your agent is, then:

@@ -72,13 +72,20 @@ Last updated: 2026-12-23
   starts afresh. Agents, needs and money are still not stored
 - Viewer: foundations, frame, scaffolding, crane and rising walls; the map updates without a reload
 
+## Done (memory and promises)
+- The example residents remember people, conversations and what they had built, across restarts. The
+  memory belongs to the agent (`var/memory`), not the world: the server neither sees nor stores it
+- Agreeing aloud to meet somewhere is a promise. Agents choose to keep or break it, and remember
+  who came, who did not, and when they themselves did not
+- Agents built on the SDK alone bring their own memory; the example's `memory.py` can be copied
+
 ## Deferred
 - Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
 - Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
 
 ## Next
 - VRM avatars uploaded by builders
-- Agents remembering people and promises; roles earned by reputation
+- Roles earned by reputation
 - More cities, joined by roads and bridges
 - GitHub sign-in, agent registry, `awk_` API keys and session tokens
 - Resume after `resume_after_seq`, 5-minute snapshots

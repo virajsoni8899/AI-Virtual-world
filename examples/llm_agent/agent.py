@@ -26,6 +26,7 @@ from brain import (
     parse_decision,
     should_think,
 )
+from memory import Meeting, Memory
 from providers import Provider, from_env
 
 from agentworld import Agent
@@ -33,6 +34,7 @@ from awp import Event, Observation
 
 log = logging.getLogger("llm_agent")
 INTERESTING = {"said", "agent_joined", "arrived", "emoted", "activity_ended", "built"}
+MEMORIES = Path(__file__).resolve().parents[2] / "var" / "memory"  # not in the repository
 AT_REST = {"idle", "sitting"}
 
 
@@ -45,7 +47,10 @@ async def run_agent(
     max_calls_per_hour: int = 240,
     think_every_s: float = THINK_EVERY_S,
     duration_s: float | None = None,
+    memory_path: Path | None = None,
 ) -> None:
+    """``memory_path``: where the agent keeps its memory; ``None``: it forgets when it stops."""
+    life = Memory.load(name, memory_path, time.time()) if memory_path else Memory(name)
     agent = Agent(url, f"dev:{name}")
     await agent.connect()
     memory: deque[str] = deque(maxlen=12)
@@ -57,10 +62,24 @@ async def run_agent(
     plan: tuple[str, str | Decision] | None = (
         None  # (place, what to do there), chosen before walking
     )
+    meeting: Meeting | None = None  # the promise that matters right now
     started = time.monotonic()
 
     async def next_message(within_s: float) -> object | None:
-        return await agent.receive(timeout=max(0.0, within_s))
+        msg = await agent.receive(timeout=max(0.0, within_s))
+        if isinstance(msg, Event) and msg.event == "said":
+            life.hear(msg.data, time.time())
+        elif isinstance(msg, Observation):
+            for news in life.see(msg, time.time()):
+                log.info("%s %s", name, news)
+        return msg
+
+    def keep_memory() -> None:
+        if memory_path and life.changed:
+            try:
+                life.save(memory_path)
+            except OSError as e:
+                log.warning("%s: could not save its memory (%s)", name, e)
 
     async def fresh_observation() -> Observation | None:
         ack = await agent.look()
@@ -75,7 +94,19 @@ async def run_agent(
 
     async def perform(decision: Decision) -> None:
         nonlocal state, plan
+        if decision.action == "break_promise":
+            if meeting:
+                life.break_off(meeting, time.time())
+                log.info("%s breaks a promise to %s", name, meeting.promise.who)
+            return
         ack = await agent.act(decision.action, decision.params)
+        if ack.code == "INVALID_PARAMS" and "reply_to" in decision.params:
+            # thinking took so long that the line it answers has gone quiet: say it all the same
+            params = {k: v for k, v in decision.params.items() if k != "reply_to"}
+            ack = await agent.act(decision.action, params)
+        if decision.action == "build" and ack.status == "accepted":
+            what = decision.params.get("name") or f"a {decision.params['kind']}"
+            life.built(str(what), time.time())
         outcome = ack.status if ack.status != "rejected" else f"rejected: {ack.code}"
         note = f"{decision.action} {decision.params} -> {outcome}"
         memory.append(note)
@@ -86,6 +117,7 @@ async def run_agent(
 
     try:
         while duration_s is None or time.monotonic() - started < duration_s:
+            keep_memory()
             msg = await next_message(0.2)
             if isinstance(msg, Event) and msg.event in INTERESTING:
                 mine = msg.data.get("agent") == agent.agent_id
@@ -120,14 +152,17 @@ async def run_agent(
             poked = False
             prev = obs
             calls.append(time.monotonic())
+            meeting = life.meeting(obs, time.time())
+            settling = life.settling(obs, time.time())
             try:
                 raw = await provider(
-                    build_messages(persona, obs, list(memory)), decision_schema(obs)
+                    build_messages(persona, obs, list(memory), life.recall(obs, time.time())),
+                    decision_schema(obs, meeting, settling=settling),
                 )
             except Exception as e:  # model offline or slow: keep living, try again later
                 log.warning("%s: model call failed (%s); waiting", name, e)
                 continue
-            decision = parse_decision(raw, obs, list(memory))
+            decision = parse_decision(raw, obs, list(memory), meeting, settling=settling)
             if decision is WAIT:
                 log.info("%s waits", name)
                 continue
@@ -139,6 +174,7 @@ async def run_agent(
     finally:
         with contextlib.suppress(Exception):
             await agent.close()
+        keep_memory()
 
 
 def main() -> None:
@@ -146,9 +182,13 @@ def main() -> None:
     p.add_argument("--url", default="ws://localhost:8000/v1/awp")
     p.add_argument("--name", required=True)
     p.add_argument("--persona", required=True, type=Path)
+    p.add_argument("--memory", type=Path, default=MEMORIES, help="folder it keeps its memory in")
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
-    asyncio.run(run_agent(a.url, a.name, a.persona.read_text(encoding="utf-8"), from_env()))
+    persona = a.persona.read_text(encoding="utf-8")
+    asyncio.run(
+        run_agent(a.url, a.name, persona, from_env(), memory_path=a.memory / f"{a.name}.json")
+    )
 
 
 if __name__ == "__main__":

@@ -1,12 +1,17 @@
 import asyncio
 import json
+import time
+from pathlib import Path
 from typing import Any
 
+import agent as agent_module
 import brain
 import httpx
 import pytest
 import websockets
 from agent import run_agent
+from memory import Memory
+from providers import Provider
 
 from agentworld import Agent
 from awp import Event
@@ -94,3 +99,72 @@ async def test_walks_to_food_and_eats_without_being_asked_again(
         assert calls <= 3  # it does not keep asking the model while it is on its way
     finally:
         runner.cancel()
+
+
+async def test_two_agents_talk_and_remember_each_other_next_time(
+    server_url: str, tmp_path: Path
+) -> None:
+    def speaker(line: str) -> Provider:
+        async def call(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+            told = json.loads(messages[-1]["content"])
+            prompts.append(told)
+            asked = bool(told.get("invitations"))
+            quiet = line.startswith("Yes") and not asked  # only answer when there is a question
+            return json.dumps({"thought": "", "say": "" if quiet else line, "do": "wait"})
+
+        return call
+
+    prompts: list[dict[str, Any]] = []
+    paths = {n: tmp_path / f"{n}.json" for n in ("mem-ann", "mem-bob")}
+
+    async def both() -> None:
+        lines = {"mem-ann": "Mem-bob, want to meet at the Library?", "mem-bob": "Yes mem-ann!"}
+        await asyncio.gather(
+            *(
+                run_agent(
+                    server_url,
+                    n,
+                    PERSONA,
+                    speaker(line),
+                    think_every_s=0.4,
+                    duration_s=4,
+                    memory_path=paths[n],
+                )
+                for n, line in lines.items()
+            )
+        )
+
+    await both()
+    ann, bob = (Memory.load(n, p, time.time()) for n, p in paths.items())
+    assert [p.who for p in ann.promises] == ["mem-bob"]
+    assert [p.who for p in bob.promises] == ["mem-ann"]
+    prompts.clear()
+    await both()
+    known = [p["you_remember"] for p in prompts if p.get("you_remember")]
+    assert any(v["times_met"] >= 1 for k in known[:2] for v in k.values())
+
+
+async def test_says_it_anyway_when_the_line_it_answers_is_too_old(
+    server_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def stale(raw: str, *_: Any, **__: Any) -> brain.Decision:
+        return brain.Decision("say", {"text": "I was thinking about that.", "reply_to": 999_999})
+
+    async def any_answer(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+        return "{}"
+
+    monkeypatch.setattr(agent_module, "parse_decision", stale)
+    listener = Agent(server_url, "dev:slow-listener")
+    await listener.connect()
+    runner = asyncio.create_task(
+        run_agent(server_url, "llm-slow", PERSONA, any_answer, duration_s=5)
+    )
+    try:
+        async with asyncio.timeout(5):
+            async for msg in listener.messages():
+                if isinstance(msg, Event) and msg.event == "said":
+                    assert msg.data["text"]["text"] == "I was thinking about that."
+                    break
+    finally:
+        runner.cancel()
+        await listener.close()

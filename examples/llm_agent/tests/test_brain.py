@@ -495,3 +495,71 @@ def test_works_on_its_own_site_before_other_jobs() -> None:
     assert d.params == {"to": "loc:plot_a"}
     user = json.loads(build_messages(PERSONA, o, [])[-1]["content"])
     assert user["you"]["being_built_for_you_at"] == "loc:plot_a"
+
+
+def lonely(social: int = 20, at: str = "loc:park", **over: Any) -> Observation:
+    fine = {"food": 90, "energy": 90, "fun": 90, "social": social}
+    plaza = {"id": "loc:plaza", "name": "Central Plaza", "eta_s": 40, "verbs": []}
+    place = {"id": at, "name": "Here", "description": {"source": "world", "text": ""}}
+    return obs(
+        self=me(needs=fine, money=50, location=at),
+        **{"nearby_agents": [], "places": [plaza], "location": place, **over},
+    )
+
+
+def test_a_lonely_agent_can_go_and_find_company() -> None:
+    o = lonely()
+    assert choices(o)[0] == "find_company"
+    d = parse_decision(json.dumps({"thought": "", "say": "", "do": "find_company"}), o)
+    assert (d.action, d.params) == ("move", {"to": "loc:plaza"})
+    # speaking to nobody means the same thing
+    d = parse_decision(json.dumps({"thought": "", "say": "Hello?", "do": "wait"}), o)
+    assert (d.action, d.params) == ("move", {"to": "loc:plaza"})
+    assert "find_company" not in choices(lonely(social=90))
+
+
+def test_walks_up_to_someone_in_sight_and_stays_when_there_is_company() -> None:
+    far = {"id": "agt_x", "name": "Maya", "distance_m": 18, "state": "idle"}
+    o = lonely(nearby_agents=[far])
+    d = parse_decision(json.dumps({"thought": "", "say": "", "do": "find_company"}), o)
+    assert d.params == {"to": "agt_x"}
+    assert "find_company" not in choices(lonely(nearby_agents=[{**far, "distance_m": 4}]))
+
+
+def test_waits_at_the_plaza_for_company() -> None:
+    jobs = [job("loc:park", 10, 60, open_=1)]
+    park = {"id": "loc:park", "name": "Park", "eta_s": 40, "verbs": []}
+    o = lonely(at="loc:plaza", places=[park], jobs=jobs)
+    assert "find_company" not in choices(o)
+    d = parse_decision(json.dumps({"thought": "", "say": "Hello?", "do": "wait"}), o)
+    assert d.action == "wait"  # not off to work the moment nobody answers
+
+
+def two_people(**over: Any) -> Observation:
+    near = [
+        {"id": "agt_maya", "name": "maya", "distance_m": 4, "state": "idle"},
+        {"id": "agt_ilex", "name": "ilex", "distance_m": 5, "state": "idle"},
+    ]
+    return obs(nearby_agents=near, **over)
+
+
+def test_saying_a_name_addresses_that_person() -> None:
+    def to(text: str) -> object:
+        raw = json.dumps({"thought": "", "say": text, "do": "wait"})
+        return parse_decision(raw, two_people()).params.get("to")
+
+    assert to("Hey Ilex, want to meet at the café?") == "agt_ilex"
+    assert to("Hello everyone!") is None
+    assert to("Maya, have you met Ilex?") is None  # not clear who is meant
+
+
+def test_stays_to_settle_an_invitation() -> None:
+    fun = me(needs={"food": 80, "fun": 10}, money=50)
+    o = two_people(self=fun, places=TOWN)
+    assert "relax" in decision_schema(o)["properties"]["do"]["enum"]
+    assert decision_schema(o, settling=True)["properties"]["do"]["enum"] == ["emote", "wait"]
+    raw = json.dumps({"thought": "", "say": "Yes Maya, see you there!", "do": "relax"})
+    d = parse_decision(raw, o, settling=True)
+    assert d.action == "say" and d.follow is None
+    starving = two_people(self=me(needs={"food": 2}, money=50), places=TOWN)
+    assert decision_schema(starving, settling=True)["properties"]["do"]["enum"] == ["eat"]
