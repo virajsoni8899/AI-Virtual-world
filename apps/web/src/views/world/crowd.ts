@@ -1,5 +1,5 @@
 /** The agents: one mesh drawn once for everybody, each with their own pose, build and clothes.
- * Agents inside a building are not drawn; their name tag waits at the door. */
+ * Buildings have no insides, so agents who are in one are drawn at its door; those asleep are not drawn. */
 import * as THREE from "three";
 import { positionAt, type AgentView, type CityMap } from "../../store/world";
 import { type Appearance, BOTTOMS, HAIR_STYLES, TOPS, appearanceFor, facing } from "./appearance";
@@ -13,8 +13,11 @@ const STRIDE = 3.7;
 const LOOK_TEXELS = 6;
 
 interface Motion {
+  /** Where the world says they are. */
   x: number;
   z: number;
+  /** Where they are drawn. */
+  at: { x: number; z: number };
   heading: number;
   phase: number;
   amount: number;
@@ -62,6 +65,7 @@ export class Crowd {
   private capacity = 0;
   private motion = new Map<string, Motion>();
   private dressed: string | null = null;
+  private asleep = new Set<string>();
 
   constructor() {
     this.shadow.onBeforeCompile = (s) => {
@@ -75,6 +79,11 @@ export class Crowd {
   /** Direction an agent faces, as a model turn in radians (0 = south). */
   heading(id: string): number {
     return this.motion.get(id)?.heading ?? 0;
+  }
+
+  /** Where an agent is drawn; `null` while they are asleep indoors. */
+  spot(id: string): { x: number; z: number } | null {
+    return this.asleep.has(id) ? null : (this.motion.get(id)?.at ?? null);
   }
 
   private resize(count: number): THREE.InstancedMesh {
@@ -103,7 +112,7 @@ export class Crowd {
 
   update(
     agents: AgentView[],
-    insideOf: (a: AgentView) => unknown,
+    insideOf: InsideOf,
     ground: (x: number, z: number) => number,
     nowMs: number,
     dt: number,
@@ -123,24 +132,39 @@ export class Crowd {
       for (const id of this.motion.keys()) if (!ids.has(id)) this.motion.delete(id);
     }
     const bones = this.tables.uBones.value;
+    const doors = atTheDoor(agents, insideOf);
+    this.asleep.clear();
     agents.forEach((a, i) => {
       const { x, z } = positionAt(a, nowMs);
       const look = appearanceFor(a.id);
       let m = this.motion.get(a.id);
-      if (!m) this.motion.set(a.id, (m = { x, z, heading: 0, phase: 0, amount: 0, offset: look.height * 977 }));
+      if (!m)
+        this.motion.set(
+          a.id,
+          (m = { x, z, at: doors.get(a.id) ?? { x, z }, heading: 0, phase: 0, amount: 0, offset: look.height * 977 }),
+        );
       const [dx, dz] = [x - m.x, z - m.z];
       const moved = Math.hypot(dx, dz);
       m.x = x;
       m.z = z;
+      const door = doors.get(a.id);
+      const goal = door ?? { x, z };
+      const away = Math.hypot(goal.x - m.at.x, goal.z - m.at.z);
+      const step = away > 40 || away < 0.02 ? 1 : Math.min(1, dt * 6); // step through the door, do not jump
+      m.at = { x: m.at.x + (goal.x - m.at.x) * step, z: m.at.z + (goal.z - m.at.z) * step };
       const walking = a.activity === "walking" && moved > 1e-4;
-      if (walking) {
-        const by = facing(dx, dz) - m.heading;
+      if (walking || door) {
+        const by = (walking ? facing(dx, dz) : door!.heading) - m.heading;
         m.heading += Math.atan2(Math.sin(by), Math.cos(by)) * Math.min(1, dt * 10);
+      }
+      if (walking) {
         m.phase += moved * (STRIDE / look.height);
       }
       m.amount += ((walking ? 1 : 0) - m.amount) * Math.min(1, dt * 8);
+      const asleep = !door && !!insideOf(a);
+      if (asleep) this.asleep.add(a.id);
       if (!draw) return;
-      if (insideOf(a)) {
+      if (asleep) {
         people.setMatrixAt(i, hidden);
         return;
       }
@@ -150,7 +174,7 @@ export class Crowd {
       });
       setBones(pose, bones.image.data as Float32Array, i * BONE_TEXELS * 4);
       const tall = look.height * DISPLAY_SCALE;
-      frameAt(PLACES.harbour, x, z, ground(x, z), stand);
+      frameAt(PLACES.harbour, m.at.x, m.at.z, ground(m.at.x, m.at.z), stand);
       stand.multiply(turn.makeRotationY(m.heading)).scale(size.set(tall * look.build, tall, tall * look.build));
       people.setMatrixAt(i, stand);
     });
@@ -160,8 +184,41 @@ export class Crowd {
   }
 }
 
+type InsideOf = (a: AgentView) => CityMap["buildings"][number] | undefined;
+
+/** Which way a building's front looks, as (x, z). */
+export const FRONT = { s: [0, 1], n: [0, -1], e: [1, 0], w: [-1, 0] } as const;
+
+/** Where to draw those who are awake inside a building: outside its door, turned towards each other. */
+export function atTheDoor(
+  agents: readonly AgentView[],
+  insideOf: InsideOf,
+): Map<string, { x: number; z: number; heading: number }> {
+  const groups = new Map<CityMap["buildings"][number], string[]>();
+  for (const a of agents) {
+    const b = a.activity === "sleeping" ? undefined : insideOf(a);
+    if (b) groups.set(b, [...(groups.get(b) ?? []), a.id]);
+  }
+  const spots = new Map<string, { x: number; z: number; heading: number }>();
+  for (const [b, ids] of groups) {
+    const [fx, fz] = FRONT[(b.front ?? "s") as keyof typeof FRONT];
+    const r = ids.length < 2 ? 0 : Math.max(0.8, ids.length * 0.28);
+    const out = b.d / 2 + 2.2 + r;
+    ids.sort().forEach((id, i) => {
+      const angle = (i / ids.length) * Math.PI * 2;
+      // a circle, starting beside the door, so that two people stand side by side
+      const [side, ahead] = [Math.cos(angle) * r, Math.sin(angle) * r];
+      const x = b.x + fx * (out + ahead) - fz * side;
+      const z = b.z + fz * (out + ahead) + fx * side;
+      const heading = r ? facing(b.x + fx * out - x, b.z + fz * out - z) : facing(fx, fz);
+      spots.set(id, { x, z, heading });
+    });
+  }
+  return spots;
+}
+
 /** The building an agent is in, if any. */
-export function buildingOf(map: CityMap): (a: AgentView) => CityMap["buildings"][number] | undefined {
+export function buildingOf(map: CityMap): InsideOf {
   const indoor = new Set([
     ...map.places.filter((p) => p.indoor).map((p) => p.id),
     ...(map.homes ?? []).map((h) => h.id),

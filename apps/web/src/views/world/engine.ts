@@ -4,10 +4,10 @@ import { positionAt, useWorld, type AgentView, type CityMap, type Site } from ".
 import { appearanceFor } from "./appearance";
 import { Halos, TRIM_LAYER, hides } from "./build";
 import { type Box, SPACE, type Target, type ViewId, WorldCamera } from "./camera";
-import { Crowd, buildingOf } from "./crowd";
+import { Crowd, FRONT, buildingOf } from "./crowd";
 import { PLACES, R, SPOTS, dirAt, height } from "./globe";
 import { groundHeight, townGround } from "./harbourMap";
-import { visibleTags, labelLevel, nearestPlaces } from "./labels";
+import { visibleTags, labelLevel, nearestPlaces, spread } from "./labels";
 import { buildLand, buildStreams } from "./land";
 import { Lighting } from "./lighting";
 import { U } from "./look";
@@ -255,7 +255,8 @@ class Engine {
     const home = this.indoors(a);
     if (home) {
       const yaw = { s: 0, n: 180, e: 270, w: 90 }[home.front ?? "s"] ?? 0;
-      return { x: home.x, z: home.z, yaw, inside: home.id };
+      const spot = this.crowd.spot(a.id);
+      return spot ? { ...spot, yaw, inside: null } : { x: home.x, z: home.z, yaw, inside: home.id };
     }
     return { ...positionAt(a, now), yaw: 180 - (this.crowd.heading(a.id) * 180) / Math.PI, inside: null };
   }
@@ -368,15 +369,16 @@ class Engine {
 
   // --- labels ----------------------------------------------------------------------------------------
 
-  /** A point `h` person-heights above an agent, or beside the door of the building they are in. */
+  /** A point `h` person-heights above an agent, or by the door of the house they sleep in. */
   private above(a: AgentView, h: number): THREE.Vector3 {
+    const spot = this.crowd.spot(a.id);
     const home = this.indoors(a);
-    if (home) {
+    if (home && !spot) {
       const out = home.d / 2 + 1;
-      const [sx, sz] = { s: [0, 1], n: [0, -1], e: [1, 0], w: [-1, 0] }[home.front ?? "s"] ?? [0, 1];
+      const [sx, sz] = FRONT[(home.front ?? "s") as keyof typeof FRONT];
       return this.point(home.x + sx * out, home.z + sz * out, 4.6);
     }
-    const { x, z } = positionAt(a, performance.now());
+    const { x, z } = spot ?? positionAt(a, performance.now());
     return this.point(x, z, this.ground(x, z) - 5 + h * appearanceFor(a.id).height * DISPLAY_SCALE);
   }
 
@@ -410,20 +412,18 @@ class Engine {
       useView.setState({ here: camera.here, level, agents: tags, places });
 
     const nodes = this.nodesOf(map);
-    const queue = new Map<string, number>(); // agents waiting at the same door stand in a row
+    const people: { el: HTMLElement; x: number; y: number; w: number; h: number }[] = [];
     for (const [key, el] of anchors) {
       const kind = key.slice(0, key.indexOf(":"));
       const id = key.slice(kind.length + 1);
       let p: THREE.Vector3 | null = null;
-      let up = 0;
       if (kind === "agent" && agents[id]) {
         const a = agents[id];
-        const home = this.indoors(a);
-        if (home) {
-          up = queue.get(home.id) ?? 0;
-          queue.set(home.id, up + 1);
-        }
-        p = this.above(a, a.activity === "sitting" ? 1.5 : 1.95);
+        const s = this.toScreen(this.above(a, a.activity === "sitting" ? 1.5 : 1.95));
+        const tag = el.firstElementChild as HTMLElement | null;
+        if (s && tag) people.push({ el, ...s, w: tag.offsetWidth, h: tag.offsetHeight });
+        else el.style.display = "none";
+        continue;
       } else if (kind === "place") p = nodes.get(id)?.clone() ?? null;
       else if (kind === "zone") {
         const z = map.zones?.find((q) => q.name === id);
@@ -434,8 +434,12 @@ class Engine {
           .multiplyScalar(R + 60);
       const s = p && this.toScreen(p);
       el.style.display = s ? "" : "none";
-      if (s) el.style.transform = `translate(${s.x.toFixed(1)}px, ${(s.y - up * 28).toFixed(1)}px)`;
+      if (s) el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px)`;
     }
+    spread(people).forEach((y, i) => {
+      people[i].el.style.display = "";
+      people[i].el.style.transform = `translate(${people[i].x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    });
   }
 
   private signs: { map: CityMap; at: Map<string, THREE.Vector3> } | null = null;

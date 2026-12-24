@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, CityMap } from "../../store/world";
-import { labelLevel, nearestPlaces, visibleTags } from "./labels";
+import { labelLevel, nearestPlaces, spread, visibleTags } from "./labels";
 
 const agent = (id: string, x: number, z: number, over: Partial<AgentView> = {}): AgentView => ({
   id,
@@ -55,5 +55,25 @@ describe("nearestPlaces", () => {
 describe("labelLevel", () => {
   it("names places close by, areas from higher up, then the places of the planet", () => {
     expect([30, 100, 200, 300, 2000].map(labelLevel)).toEqual(["street", "places", "city", "zones", "planet"]);
+  });
+});
+
+describe("spread", () => {
+  const box = (x: number, y: number, w = 80, h = 24) => ({ x, y, w, h });
+
+  it("moves tags up until none covers another", () => {
+    const boxes = [box(100, 200), box(104, 198, 220, 110), box(96, 201), box(400, 200)];
+    const ys = spread(boxes);
+    expect(ys[3]).toBe(200); // nobody near: stays
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < i; j++) {
+        const [top, low] = ys[i] < ys[j] ? [i, j] : [j, i];
+        expect(ys[top]).toBeLessThanOrEqual(ys[low] - boxes[low].h);
+      }
+  });
+
+  it("never moves a tag down", () => {
+    const boxes = [box(0, 50), box(10, 60), box(20, 55)];
+    spread(boxes).forEach((y, i) => expect(y).toBeLessThanOrEqual(boxes[i].y));
   });
 });

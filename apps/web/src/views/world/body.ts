@@ -456,5 +456,6 @@ else if(part==${PART.skirt}){trouser=true;c=kLow.rgb*(.84+.18*cos(vAt.x*9.));if(
 else if(part==${PART.shoe}){c=kShoe.rgb;rough=.45;if(vAt.y<.017)c=mix(vec3(.78),c*.5,step(.4,c.r+c.g));}
 else if(part==${PART.cap}){c=vAt.y<1.735&&vAt.y>1.70?vec3(.02,.022,.035):kTop.rgb;if(vAt.y<1.698)c=vec3(.02);if(vWin.y>.08&&length(vec2(vAt.x,vAt.y-1.748))<.014)c=vec3(.85,.62,.20);}
 if(shirt||trouser){rough=.93;c*=1.+weave*.22+fold*.24;bump=fold*.010+weave*.002;}
-diffuseColor.rgb=c;`,
+// after dark the street lamps pick people out
+diffuseColor.rgb=mix(c,c*vec3(2.3,2.05,1.75)+vec3(.030,.024,.018),uLamps);`,
 };
