@@ -608,3 +608,9 @@ def test_an_invitation_gets_a_clear_answer(answer: str, text: str, aloud: str) -
     raw = json.dumps({"thought": "", "say": text, "answer": answer, "do": "wait"})
     d = parse_decision(raw, o, settling=True, asked_by="ilex")
     assert (d.action, d.params["text"], d.params["to"]) == ("say", aloud, "agt_ilex")
+
+
+def test_nobody_is_invited_to_where_everyone_already_is() -> None:
+    here = next(p for p in TOWN if "eat" in p["verbs"])  # the world lists the place you are in too
+    o = two_people(self=me(here["id"], needs={"food": 90}, money=50), places=TOWN)
+    assert here["name"] not in decision_schema(o)["properties"]["invite_to"]["enum"]

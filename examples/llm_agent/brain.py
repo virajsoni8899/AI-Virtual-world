@@ -157,7 +157,9 @@ def _cannot_wait(obs: Observation) -> list[str]:
 def _invitable(obs: Observation) -> list[str]:
     """Places worth meeting at, nearest first."""
     there = sorted((p for p in obs.places if p.verbs), key=lambda p: (p.eta_s, p.id))
-    return [p.name for p in there if not p.id.startswith("home:")][:INVITE_PLACES]
+    skip = obs.self_.location  # everyone who can hear us is here already
+    worth_it = [p.name for p in there if p.id != skip and not p.id.startswith("home:")]
+    return worth_it[:INVITE_PLACES]
 
 
 def _choice(schema: dict[str, Any], field_name: str, values: list[str], meaning: str) -> None:
