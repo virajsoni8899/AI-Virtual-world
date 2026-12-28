@@ -12,6 +12,7 @@ import websockets
 from agent import run_agent
 from memory import Memory
 from providers import Provider
+from turns import Turns
 
 from agentworld import Agent
 from awp import Event
@@ -106,10 +107,10 @@ async def test_two_agents_talk_and_remember_each_other_next_time(
 ) -> None:
     def speaker(line: str) -> Provider:
         async def call(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
-            told = json.loads(messages[-1]["content"])
-            prompts.append(told)
-            asked = bool(told.get("invitations"))
-            quiet = line.startswith("Yes") and not asked  # only answer when there is a question
+            if "it_felt" in schema["properties"]:
+                return json.dumps({"say": line, "it_felt": "same"})
+            prompts.append(json.loads(messages[-1]["content"]))
+            quiet = line.startswith("Yes")  # only answers
             return json.dumps({"thought": "", "say": "" if quiet else line, "do": "wait"})
 
         return call
@@ -183,3 +184,60 @@ async def test_connects_with_a_key_and_only_under_its_own_name(server_url: str) 
     await run_agent(server_url, "Keyed", PERSONA, quiet, duration_s=0.5, key=mine["key"])
     with pytest.raises(SystemExit, match="belongs to Keyed"):
         await run_agent(server_url, "Other", PERSONA, quiet, duration_s=0.5, key=mine["key"])
+
+
+async def test_looks_at_the_world_only_when_it_is_its_turn_to_think(server_url: str) -> None:
+    """Residents share one model: nobody decides on a view that went stale while waiting."""
+    thinking = 0
+    most = 0
+    who: list[str] = []
+
+    def model(name: str) -> Provider:
+        async def call(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+            nonlocal thinking, most
+            thinking += 1
+            most = max(most, thinking)
+            who.append(name)
+            await asyncio.sleep(0.2)
+            thinking -= 1
+            return "{}"
+
+        return call
+
+    turns = Turns()
+    names = ["turn-a", "turn-b", "turn-c"]
+    await asyncio.gather(
+        *(
+            run_agent(
+                server_url, n, PERSONA, model(n), think_every_s=0.3, duration_s=5, turns=turns
+            )
+            for n in names
+        )
+    )
+    assert most == 1
+    assert set(who) == set(names)
+
+
+async def test_two_agents_hold_a_conversation(server_url: str) -> None:
+    """Whoever is spoken to replies to exactly that, and both take turns."""
+    asked: list[str] = []
+
+    def model(name: str) -> Provider:
+        async def call(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+            if "do" in schema["properties"]:  # what to do next: ann opens, bob waits
+                opens = name == "talk-ann" and "say" in schema["properties"] and not asked
+                say = {"say": "Hello talk-bob, how are you?", "say_to": "talk-bob"} if opens else {}
+                return json.dumps({"say": "", **say, "do": "wait"})
+            asked.append(messages[-1]["content"])
+            return json.dumps({"say": f"Reply number {len(asked)} from me.", "it_felt": "same"})
+
+        return call
+
+    await asyncio.gather(
+        *(
+            run_agent(server_url, n, PERSONA, model(n), think_every_s=0.4, duration_s=9)
+            for n in ("talk-ann", "talk-bob")
+        )
+    )
+    assert asked[0] == "Hello talk-bob, how are you?"
+    assert asked[1:4] == [f"Reply number {i} from me." for i in (1, 2, 3)]

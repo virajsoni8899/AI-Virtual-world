@@ -88,7 +88,7 @@ def test_two_people_who_agree_remember_the_same_meeting() -> None:
         ("The Café was busy this morning.", "Yes, it was!"),  # no invitation
         ("Want to meet up somewhere?", "Sure!"),  # no place
         ("Want to meet at the hall?", "Sure!"),  # there are two halls
-        ("Let's meet at the Café tomorrow.", "Sure!"),  # further off than agents plan
+        ("Let's meet at the Café next week.", "Sure!"),  # further off than agents plan
         ("Want to meet at the Central Plaza?", "Sure!"),  # they are both there already
     ],
 )
@@ -216,27 +216,202 @@ def test_memory_stays_small() -> None:
         m.said("maya", "theo", f"line {k}", "loc:plaza", T + k)
     assert len(m.people) <= 100
     assert len(m.about("maya", T + 300)["you_talked"]) <= 6
-    assert all(len(line) < 200 for p in m.people.values() for line in p.lines)
+    assert len(m.people["maya"].lines) <= 12
+    assert all(len(line) < 340 for p in m.people.values() for line in p.lines)
 
 
-def test_both_stay_until_an_invitation_is_answered() -> None:
+def test_a_repeated_sentence_is_remembered_once() -> None:
+    m = Memory("wren")
+    m.see(seen("wren", near=["maya"]), T)
+    for i in range(3):
+        m.said("maya", "wren", "Hey Wren, I have been sitting here all day. ", None, T + i)
+    m.said("maya", "wren", "I have been sitting here all day. Shall we walk?", None, T + 9)
+    talked = m.about("maya", T + 10)["you_talked"]
+    assert [t.strip() for t in talked] == [
+        "maya: Hey Wren, I have been sitting here all day.",
+        "maya: Shall we walk?",
+    ]
+    assert len(m.people["maya"].lines) == 4  # the memory itself is untouched
+
+
+def test_both_see_the_same_thread() -> None:
     both = pair()
-    maya, theo = both
-    talk(both, "maya", "Want to meet at the cafe in 5 minutes?")
-    assert maya.settling(seen("maya", near=("theo",)), T + 20)
-    assert theo.settling(seen("theo", near=("maya",)), T + 20)
-    assert not theo.settling(seen("theo"), T + 20)  # maya has left
-    assert not theo.settling(seen("theo", near=("maya",)), T + 200)  # no use waiting any longer
-    talk(both, "theo", "Sorry, I can't.", T + 30)
-    assert not theo.settling(seen("theo", near=("maya",)), T + 31)
+    talk(both, "maya", "Hi Theo! How are you?")
+    talk(both, "theo", "I'm good, what about you?", T + 100)  # slow answers do not cut it short
+    assert both[0].thread("theo") == both[1].thread("maya")
+    assert both[0].thread("theo") == [
+        ("maya", "Hi Theo! How are you?"),
+        ("theo", "I'm good, what about you?"),
+    ]
+    talk(both, "maya", "Hello again!", T + 5000)  # another day, another conversation
+    assert both[1].thread("maya") == [("maya", "Hello again!")]
+    assert "maya: Hi Theo! How are you?" in both[1].earlier("maya")
 
 
-def test_knows_who_is_waiting_for_an_answer() -> None:
+def test_knows_whose_turn_it_is() -> None:
+    maya, theo = both = pair()
+    a, b = seen("maya", near=("theo",)), seen("theo", near=("maya",))
+    talk(both, "maya", "Hi Theo! How are you?")
+    assert theo.owes(b, T + 5) == "maya" and maya.owes(a, T + 5) is None
+    assert maya.awaiting(a, T + 5) and not theo.awaiting(b, T + 5)
+    assert theo.owes(seen("theo"), T + 5) is None  # maya has left
+    assert theo.owes(b, T + 900) is None  # the moment has passed
+    assert not maya.awaiting(a, T + 90)  # no answer: get on with life
+    talk(both, "theo", "Fine, and you?", T + 10)
+    assert theo.owes(b, T + 11) is None and maya.owes(a, T + 11) == "theo"
+
+
+def test_a_conversation_ends_when_both_say_goodbye() -> None:
+    maya, theo = both = pair()
+    a, b = seen("maya", near=("theo",)), seen("theo", near=("maya",))
+    talk(both, "maya", "I have to go now. Bye, Theo!")
+    assert theo.owes(b, T + 1) == "maya"
+    talk(both, "theo", "Take care, Maya!", T + 5)
+    assert maya.owes(a, T + 6) is None and not theo.awaiting(b, T + 6)
+    assert theo.parted(T + 60) == {"maya"} and maya.parted(T + 60) == {"theo"}
+    assert theo.parted(T + 3600) == set()
+
+
+def test_a_conversation_cannot_go_on_for_ever() -> None:
+    maya, theo = both = pair()
+    for i in range(40):
+        talk(both, ("maya", "theo")[i % 2], f"And another thing, number {i}.", T + i)
+    assert maya.owes(seen("maya", near=("theo",)), T + 40) is None
+    assert theo.owes(seen("theo", near=("maya",)), T + 40) is None
+
+
+@pytest.mark.parametrize(
+    ("lines", "place", "minutes"),
+    [
+        (["Want to walk in the Park?", "Sure, what time?", "In 10 minutes?", "Fine!"], PARK, 10),
+        (["Want to meet at the Café?", "Yes! In half an hour?"], CAFE, 30),
+        (["Let's meet tomorrow!", "Sure, where?", "At the Café?", "Great!"], CAFE, 1440),
+        (["Let's meet at the Café in 5 minutes.", "How about the Park?", "Sure!"], PARK, 5),
+        (["Meet me at the Park in 5 minutes?", "I'd say 15 minutes.", "Works for me!"], PARK, 15),
+        (["Want to go to the Park?", "Sure! I'm not busy.", "In ten minutes then."], PARK, 10),
+        (
+            [
+                "Want to walk in the Park?",
+                "Yes, how about in 20 minutes?",
+                "Is in 10 minutes okay for you?",
+                "10 minutes is a bit rushed, but I can make it work",
+            ],
+            PARK,
+            10,
+        ),
+        (
+            [
+                "Want to walk in the Park?",
+                "Yes, how about in 20 minutes?",
+                "Is in 10 minutes okay for you?",
+                "Not 10, 20, I'd rather not rush",
+            ],
+            PARK,
+            20,
+        ),
+    ],
+)
+def test_a_plan_is_worked_out_together(lines: list[str], place: str, minutes: int) -> None:
     both = pair()
-    maya, theo = both
-    talk(both, "maya", "I'm hungry. Let's meet at Café in 5 minutes!")
-    assert theo.asked_by(seen("theo", near=("maya",)), T + 20) == "maya"
-    assert maya.asked_by(seen("maya", near=("theo",)), T + 20) is None
-    assert theo.asked_by(seen("theo"), T + 20) is None  # she has left
-    talk(both, "theo", "Yes, see you there! I am so hungry.", T + 30)
-    assert len(maya.promises) == len(theo.promises) == 1
+    for i, line in enumerate(lines):
+        talk(both, ("maya", "theo")[i % 2], line, T + i)
+    for m in both:
+        assert [p.place for p in m.promises] == [place]
+        assert abs(m.promises[0].due - T - minutes * 60) < 10
+
+
+def test_a_refusal_ends_the_plan() -> None:
+    both = pair()
+    talk(both, "maya", "Want to walk in the Park in 10 minutes?")
+    talk(both, "theo", "Sorry, I can't, I have to work.", T + 5)
+    talk(both, "maya", "Great!", T + 9)
+    assert not both[0].promises and not both[1].promises
+
+
+def test_says_what_is_still_open_about_a_plan() -> None:
+    maya, theo = both = pair()
+    talk(both, "maya", "Want to walk in the Park?")
+    assert "maya suggests" in theo.plan_note("maya", T + 1).lower()
+    assert "yes or no" in theo.plan_note("maya", T + 1)
+    talk(both, "theo", "Sure!", T + 2)
+    assert "when" in maya.plan_note("theo", T + 3) and "Park" in maya.plan_note("theo", T + 3)
+    talk(both, "maya", "In 10 minutes?", T + 4)
+    assert "Park in 10 min" in theo.plan_note("maya", T + 5)
+
+
+def test_the_bond_changes_with_every_exchange() -> None:
+    both = pair()
+    m = both[1]
+    assert m.about("maya", T)["times_met"] == 0
+    talk(both, "maya", "Hi Theo!")
+    m.felt("maya", "warmer")
+    m.felt("maya", "warmer")
+    warm = m.people["maya"].bond
+    m.felt("maya", "cooler")
+    assert 0 < m.people["maya"].bond < warm
+    for _ in range(100):
+        m.felt("maya", "warmer")
+    assert m.people["maya"].bond <= 100 and "friend" in m.about("maya", T)["you_are"]
+
+
+def test_promises_count_for_the_bond() -> None:
+    m = agreed()
+    before = m.people["maya"].bond
+    m.see(seen("theo", CAFE, ("maya",)), T + 300)
+    assert m.people["maya"].bond > before
+    m = agreed()
+    m.see(seen("theo", CAFE), T + 300)
+    m.see(seen("theo", CAFE), T + 300 + GRACE_S + 1)
+    assert m.people["maya"].bond < before
+
+
+def test_an_older_memory_file_still_opens(tmp_path: Path) -> None:
+    old = {"met": 6, "last": T, "lines": ["maya: Hi!"], "kept": 1, "missed": 0, "stood_up": 0}
+    path = tmp_path / "theo.json"
+    path.write_text(json.dumps({"people": {"maya": old}, "promises": [], "had_built": []}))
+    m = Memory.load("theo", path, T + 9)
+    assert m.people["maya"].lines == ["maya: Hi!"]
+    assert m.people["maya"].bond > 10  # six meetings and a kept promise count for something
+
+
+def test_does_not_answer_twice_while_its_own_words_are_on_their_way() -> None:
+    theo = pair()[1]
+    here = seen("theo", near=("maya",))
+    theo.said("maya", "theo", "How are you?", "loc:plaza", T)
+    theo.speaks("agt_maya", T + 1)  # the world has accepted the answer
+    assert theo.owes(here, T + 1.2) is None and theo.awaiting(here, T + 1.2)
+    theo.said("theo", "maya", "Fine!", "loc:plaza", T + 1.3)  # and now we hear ourselves
+    theo.said("maya", "theo", "Good to hear.", "loc:plaza", T + 1.5)
+    assert theo.owes(here, T + 1.6) == "maya"
+
+
+def test_a_common_word_is_not_somebodys_house() -> None:
+    both = Memory("maya"), Memory("theo")
+    for m, other in zip(both, ("theo", "maya"), strict=True):
+        o = seen(m.me, near=(other,))
+        cafe = next(p for p in o.places if p.id == CAFE)
+        finns = cafe.model_copy(update={"id": "home:finn", "name": "Finn's House"})
+        o.places.append(finns)
+        m.see(o, T)
+    talk(both, "theo", "How about we meet at the Café?")
+    talk(both, "maya", "Perfect, I want to get out of the house! In 20 minutes?", T + 5)
+    assert [p.place for p in both[0].promises] == [CAFE] == [p.place for p in both[1].promises]
+    talk(both, "theo", "Or shall we meet at Finn's House instead?", T + 9)
+    talk(both, "maya", "Sure!", T + 12)
+    assert [p.place for p in both[0].promises] == ["home:finn"]
+
+
+def test_another_time_is_a_counter_proposal_not_a_yes() -> None:
+    both = pair()
+    talk(both, "maya", "Want to walk in the Park in 10 minutes?")
+    talk(
+        both,
+        "theo",
+        "10 minutes is too soon, but I'd love to meet you in 20 minutes instead.",
+        T + 5,
+    )
+    assert not both[0].promises and not both[1].promises
+    assert "in 20 min" in both[0].plan_note("theo", T + 6)
+    talk(both, "maya", "Sure!", T + 9)
+    for m in both:
+        assert [(p.place, round((p.due - T) / 60)) for p in m.promises] == [(PARK, 20)]

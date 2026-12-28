@@ -14,11 +14,16 @@ import asyncio
 import contextlib
 import logging
 import os
+import random
 import time
 from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from brain import (
+    CRITICAL_BELOW,
     THINK_EVERY_S,
     WAIT,
     Decision,
@@ -27,8 +32,11 @@ from brain import (
     parse_decision,
     should_think,
 )
+from conversation import answer_from, reply_messages, reply_schema
 from memory import Meeting, Memory
 from providers import Provider, from_env
+from truth import clashes, correction, mend
+from turns import Turns
 
 from agentworld import Agent
 from awp import Event, Observation
@@ -37,6 +45,84 @@ log = logging.getLogger("llm_agent")
 INTERESTING = {"said", "agent_joined", "arrived", "emoted", "activity_ended", "built"}
 MEMORIES = Path(__file__).resolve().parents[2] / "var" / "memory"  # not in the repository
 AT_REST = {"idle", "sitting"}
+SPEAK_AGAIN_S = 2.0  # the world lets us do one thing every two seconds, after a few at once
+WHIM_LASTS_S = 600.0
+WHIMS = [  # so that no two days, and no two residents, are quite the same
+    "seeing a place you have not been to today",
+    "a long chat",
+    "making someone laugh",
+    "doing something kind for someone",
+    "earning some coins",
+    "building something of your own",
+    "finding out what others are up to",
+    "a walk with no plan",
+    "trying something new",
+]
+
+
+@dataclass(frozen=True)
+class Question:
+    """What to ask the model, and how to turn its answer into something to do."""
+
+    messages: list[dict[str, str]]
+    schema: dict[str, Any]
+    # (raw answer, is this the last try?) -> what to do; None or what was wrong with it: ask again
+    answer: Callable[[str, bool], Decision | str | None]
+    answers: str | None = None  # the name of the person this replies to
+
+    def again(self, wrong: str | None) -> list[dict[str, str]]:
+        """The messages for a second try."""
+        if not wrong:
+            return self.messages
+        system, *rest = self.messages
+        return [{**system, "content": f"{system['content']}\n\n{wrong}"}, *rest]
+
+
+def _fitting(
+    decision: Decision, obs: Observation, life: Memory, now: float, final: bool
+) -> Decision | str:
+    """What it decided to do, if the words that go with it contradict nothing it knows."""
+    if decision.action != "say":
+        return decision
+    text, to = decision.params["text"], decision.params.get("to")
+    other = next((a.name for a in obs.nearby_agents if a.id == to), None)
+    found = clashes(text, obs, life, other, now)
+    if found and not final:
+        return correction(text, found)
+    text = mend(text, found) if found else text
+    if not text:
+        return decision.follow or WAIT
+    return replace(decision, params={**decision.params, "text": text})
+
+
+def next_question(
+    persona: str, obs: Observation, notes: list[str], life: Memory, whim: str, now: float
+) -> Question | None:
+    """Someone spoke to us: what do we say to that? Otherwise: what do we do next?
+    Nothing to ask while we wait for somebody's answer."""
+    meeting = life.meeting(obs, now)
+    starving = any(obs.self_.needs.get(n, 100) < CRITICAL_BELOW for n in ("food", "energy"))
+    if other := life.owes(obs, now):
+        must_go = starving or (meeting is not None and meeting.time_to_go)
+        return Question(
+            reply_messages(persona, obs, life, other, now, must_go=must_go),
+            reply_schema(),
+            lambda raw, final: answer_from(raw, obs, life, other, now, final=final),
+            answers=other,
+        )
+    if life.awaiting(obs, now) and not starving:
+        return None
+    near = [a.name for a in obs.nearby_agents]
+
+    def decide(raw: str, final: bool) -> Decision | str:
+        decision = parse_decision(raw, obs, notes, meeting, said_before=life.words_with(near))
+        return _fitting(decision, obs, life, now, final)
+
+    return Question(
+        build_messages(persona, obs, notes, {**life.recall(obs, now), "in_the_mood_for": whim}),
+        decision_schema(obs, meeting, parted=life.parted(now)),
+        decide,
+    )
 
 
 async def run_agent(
@@ -50,10 +136,13 @@ async def run_agent(
     duration_s: float | None = None,
     memory_path: Path | None = None,
     key: str | None = None,
+    turns: Turns | None = None,
 ) -> None:
     """``key``: the agent's private key; without one it can only join a server on this computer.
 
-    ``memory_path``: where the agent keeps its memory; ``None``: it forgets when it stops."""
+    ``memory_path``: where the agent keeps its memory; ``None``: it forgets when it stops.
+
+    ``turns``: shared by agents that use the same model, so that one thinks at a time."""
     life = Memory.load(name, memory_path, time.time()) if memory_path else Memory(name)
     agent = Agent(url, key or f"dev:{name}")
     welcome = await agent.connect()
@@ -65,6 +154,8 @@ async def run_agent(
     prev: Observation | None = None
     last_think = float("-inf")
     poked = True  # think once on arrival
+    spoken_to = False
+    whim, whim_until = "", 0.0
     state = "idle"
     plan: tuple[str, str | Decision] | None = (
         None  # (place, what to do there), chosen before walking
@@ -99,6 +190,18 @@ async def run_agent(
                 return msg
         return agent.latest_observation
 
+    async def think(question: Question) -> Decision:
+        wrong = None
+        for final in (False, True):
+            raw = await provider(question.again(wrong), question.schema)
+            answer = question.answer(raw, final)
+            if isinstance(answer, Decision):
+                return answer
+            wrong = answer
+            if wrong:
+                log.info("%s thinks again: %s", name, wrong)
+        return WAIT
+
     async def perform(decision: Decision) -> None:
         nonlocal state, plan
         if decision.action == "break_promise":
@@ -107,6 +210,11 @@ async def run_agent(
                 log.info("%s breaks a promise to %s", name, meeting.promise.who)
             return
         ack = await agent.act(decision.action, decision.params)
+        for _ in range(3):  # too much at once: the words are good, so say them a moment later
+            if decision.action != "say" or ack.code != "RATE_LIMITED":
+                break
+            await asyncio.sleep(SPEAK_AGAIN_S)
+            ack = await agent.act(decision.action, decision.params)
         if ack.code == "INVALID_PARAMS" and "reply_to" in decision.params:
             # thinking took so long that the line it answers has gone quiet: say it all the same
             params = {k: v for k, v in decision.params.items() if k != "reply_to"}
@@ -114,6 +222,8 @@ async def run_agent(
         if decision.action == "build" and ack.status == "accepted":
             what = decision.params.get("name") or f"a {decision.params['kind']}"
             life.built(str(what), time.time())
+        if decision.action == "say" and ack.status == "accepted" and "to" in decision.params:
+            life.speaks(decision.params["to"], time.time())
         outcome = ack.status if ack.status != "rejected" else f"rejected: {ack.code}"
         note = f"{decision.action} {decision.params} -> {outcome}"
         memory.append(note)
@@ -131,6 +241,7 @@ async def run_agent(
                 to_me = msg.event == "said" and msg.data.get("to") == agent.agent_id
                 if to_me or (state in AT_REST and not mine):
                     poked = True
+                spoken_to = spoken_to or to_me
             elif isinstance(msg, Observation):  # pushed when we arrive, finish or are spoken to
                 state = msg.self_.state
                 if state in AT_REST and plan and msg.self_.location == plan[0]:
@@ -151,33 +262,38 @@ async def run_agent(
                 poked = False
             if not (poked or (due and state in AT_REST)):
                 continue
-            obs = await fresh_observation()
-            if obs is None:
+            if turns and not turns.ask(name, now=now, spoken_to=spoken_to):
                 continue
-            state = obs.self_.state
-            last_think = time.monotonic()
-            poked = False
-            prev = obs
-            calls.append(time.monotonic())
-            meeting = life.meeting(obs, time.time())
-            settling = life.settling(obs, time.time())
-            asked_by = life.asked_by(obs, time.time())
             try:
-                raw = await provider(
-                    build_messages(persona, obs, list(memory), life.recall(obs, time.time())),
-                    decision_schema(obs, meeting, settling=settling, asked_by=asked_by),
-                )
-            except Exception as e:  # model offline or slow: keep living, try again later
-                log.warning("%s: model call failed (%s); waiting", name, e)
-                continue
-            decision = parse_decision(
-                raw, obs, list(memory), meeting, settling=settling, asked_by=asked_by
-            )
+                obs = await fresh_observation()
+                if obs is None:
+                    continue
+                state = obs.self_.state
+                last_think = time.monotonic()
+                poked = spoken_to = False
+                prev = obs
+                if now >= whim_until:
+                    whim, whim_until = random.choice(WHIMS), now + WHIM_LASTS_S
+                meeting = life.meeting(obs, time.time())
+                question = next_question(persona, obs, list(memory), life, whim, time.time())
+                if question is None:
+                    continue
+                calls.append(time.monotonic())
+                try:
+                    decision = await think(question)
+                except Exception as e:  # model offline or slow: keep living, try again later
+                    log.warning("%s: model call failed (%s); waiting", name, e)
+                    continue
+            finally:
+                if turns:
+                    turns.done()
             if decision is WAIT:
                 log.info("%s waits", name)
                 continue
             if state not in AT_REST and decision.action != "say":
                 continue  # answered someone at most: finish what we are doing
+            if question.answers and state == "walking" and not meeting:
+                await agent.act("stop", {})  # stand still to talk
             await perform(decision)
             if decision.follow and state in AT_REST:
                 await perform(decision.follow)

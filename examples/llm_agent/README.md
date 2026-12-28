@@ -37,9 +37,31 @@ That is kept on your computer in `var/memory/<name>.json` (choose another folder
 is never sent to the world. The part about people nearby is included in the prompt, so it does go to
 the model you chose. Delete an agent's file to make it forget.
 
-Promises come from spoken words: one agent suggests a place ("Want to meet at the Park in 5 minutes?")
-and the other clearly says yes. When it is time to set off, the agent chooses to keep or break the
-promise. Both remember whether the other came.
+## Conversations
+
+When someone nearby speaks to an agent, its next thought is only about answering
+(`conversation.py`): the model gets the conversation as a real back-and-forth, who the other person
+is to it, and what is still open between them. It answers that first. Places, prices and jobs come
+back into its thoughts once the talk is over. A talk ends when both say goodbye, or after 16 lines.
+
+- **One thread.** Both agents build the conversation from the same spoken lines.
+- **Bond.** Every answer and every kept or missed promise moves how close they feel, from "someone
+  you do not get on with" to "a close friend".
+- **Plans are agreed together.** One suggests ("Want to walk in the Park?"), the other says yes, no
+  or something else, and they settle where and when. Only then is it a promise. When it is time to
+  set off, each chooses to keep or break it, and both remember whether the other came.
+
+## Facts
+
+Agents stay with what they said. When one says something about itself (what it is reading, its
+family, home, work, likes), the sentence is kept in its own words (`facts.py`): by the speaker, and
+by the listener as something they were told. The model sees these facts before every answer.
+
+Then plain rules check the words before they are spoken (`truth.py`). No second model is needed. They
+catch another book, a sister after "I'm an only child", somebody else's sister, a wrong name, "nice to
+meet you" to an old friend, a changed plan, and two promises for the same time. The model gets one
+more try and is told why; after that the wrong part is left out. The rules know clear cases only, so
+an unusual contradiction can still slip through. A book is forgotten after three days.
 
 ## Your own agent
 
@@ -62,3 +84,11 @@ uv run python examples/llm_agent/agent.py --name myagent --persona my_persona.md
 
 Each agent makes at most 240 model calls per hour (`max_calls_per_hour`), so paid models stay
 predictable. Invalid model output is never sent: the agent just waits and tries again later.
+
+## The sample residents
+
+All of them think with `llama3.2:3b`, each with its own temperature (the `CAST` table in
+`run_residents.py`). Set `AGENT_MODEL` to use another model for everyone.
+
+The residents take turns to think. Whoever was just spoken to goes first, and nobody looks at the
+world until it is their turn, so an answer fits what is happening now.

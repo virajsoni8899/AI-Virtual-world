@@ -1,7 +1,6 @@
 import json
 from typing import Any
 
-import pytest
 from brain import (
     DECISION_SCHEMA,
     Decision,
@@ -73,7 +72,8 @@ def test_build_messages_includes_speech_and_persona() -> None:
     assert msgs[0]["role"] == "system" and "Wren loves maps" in msgs[0]["content"]
     user = msgs[-1]["content"]
     assert "Hi Wren, seen any good maps?" in user
-    assert "agt_ilex" in user and "loc:cafe" in user
+    assert "Ilex" in user and "Café" in user
+    assert "agt_" not in user and "loc:" not in user  # ids are long and slow to read
     assert "I said hello to Ilex" in user
 
 
@@ -141,7 +141,7 @@ def test_talking_to_nobody_turns_into_the_most_pressing_thing() -> None:
 def test_prompt_says_how_the_agent_feels() -> None:
     user = json.loads(build_messages(PERSONA, obs(self=me(), places=TOWN), [])[-1]["content"])
     assert user["you"]["feeling"] == "very hungry"
-    assert any(p.get("good_for") == ["eat"] for p in user["places"])
+    assert user["places"]["Café"] == "eat, 30 s walk"
     fine = me(needs={"food": 90, "fun": 90})
     user = json.loads(build_messages(PERSONA, obs(self=fine, places=TOWN), [])[-1]["content"])
     assert user["you"]["feeling"] == "fine"
@@ -442,7 +442,9 @@ def test_goes_to_the_job_that_pays_best_for_the_time() -> None:
 def test_prompt_shows_purse_and_open_jobs() -> None:
     user = json.loads(build_messages(PERSONA, town(money=5), [])[-1]["content"])
     assert user["you"]["coins"] == 5 and "short of money" in user["you"]["feeling"]
-    assert [j["at"] for j in user["jobs"]] == ["loc:mall", "loc:factory"]
+    assert list(user["jobs"]) == ["City Mall", "Factory"]
+    tired = json.loads(build_messages(PERSONA, town({"energy": 20}), [])[-1]["content"])
+    assert "jobs" not in tired  # nothing to choose from right now
 
 
 LAND = {
@@ -495,7 +497,9 @@ def test_works_on_its_own_site_before_other_jobs() -> None:
     d = parse_decision(json.dumps({"thought": "", "say": "", "do": "work"}), o)
     assert d.params == {"to": "loc:plot_a"}
     user = json.loads(build_messages(PERSONA, o, [])[-1]["content"])
-    assert user["you"]["being_built_for_you_at"] == "loc:plot_a"
+    assert user["you"]["being_built_for_you_at"] == next(
+        p["name"] for p in WITH_LAND if p["id"] == "loc:plot_a"
+    )
 
 
 def lonely(social: int = 20, at: str = "loc:park", **over: Any) -> Observation:
@@ -554,63 +558,99 @@ def test_saying_a_name_addresses_that_person() -> None:
     assert to("Maya, have you met Ilex?") is None  # not clear who is meant
 
 
-def test_stays_to_settle_an_invitation() -> None:
-    fun = me(needs={"food": 80, "fun": 10}, money=50)
-    o = two_people(self=fun, places=TOWN)
-    assert "relax" in decision_schema(o)["properties"]["do"]["enum"]
-    assert decision_schema(o, settling=True)["properties"]["do"]["enum"] == ["emote", "wait"]
-    raw = json.dumps({"thought": "", "say": "Yes Maya, see you there!", "do": "relax"})
-    d = parse_decision(raw, o, settling=True)
+def test_does_not_walk_off_after_opening_a_conversation() -> None:
+    raw = json.dumps({"say": "Hi Maya, how are you?", "say_to": "Maya", "do": "relax"})
+    o = two_people(self=me(needs={"food": 80, "fun": 10}, money=50), places=TOWN)
+    d = parse_decision(raw, o)
     assert d.action == "say" and d.follow is None
     starving = two_people(self=me(needs={"food": 2}, money=50), places=TOWN)
-    assert decision_schema(starving, settling=True)["properties"]["do"]["enum"] == ["eat"]
+    d = parse_decision(json.dumps({"say": "Hi Maya!", "say_to": "Maya", "do": "eat"}), starving)
+    assert d.action == "say" and d.follow is not None
 
 
-def test_an_invitation_names_a_place_aloud() -> None:
-    o = two_people(self=me(needs={"food": 90}, money=50), places=TOWN)
-    schema = decision_schema(o)
-    places = schema["properties"]["invite_to"]["enum"]
-    cafe = next(p.name for p in o.places if "eat" in p.verbs)
-    assert places[0] == "" and cafe in places and "invite_to" in schema["required"]
-
-    def said(text: str, invite_to: str, do: str = "wait") -> Any:
-        raw = {"thought": "", "say": text, "invite_to": invite_to, "do": do}
-        return parse_decision(json.dumps(raw), o)
-
-    d = said("Maya, want to grab a bite?", cafe, do="relax")
-    assert d.params["text"] == f"Maya, want to grab a bite? Let's meet at {cafe} in 5 minutes!"
-    assert d.params["to"] == "agt_maya"
-    assert d.follow is None  # stays for the answer
-    assert said(f"Maya, join me at {cafe}?", cafe).params["text"] == f"Maya, join me at {cafe}?"
-    assert said("Hello Maya!", "").params["text"] == "Hello Maya!"
-    assert said("Hello Maya!", "Atlantis").params["text"] == "Hello Maya!"
-    assert "invite_to" not in decision_schema(o, settling=True)["properties"]
-    alone = obs(nearby_agents=[], places=TOWN)
-    assert "invite_to" not in decision_schema(alone)["properties"]
+def test_does_not_start_again_with_someone_it_just_said_goodbye_to() -> None:
+    o = two_people(self=me("loc:park", needs={"food": 90}, money=50), places=TOWN)
+    assert decision_schema(o, parted={"maya"})["properties"]["say_to"]["enum"] == ["", "ilex"]
+    done = decision_schema(o, parted={"maya", "ilex"})
+    assert "say" not in done["properties"]
+    assert "wait" not in done["properties"]["do"]["enum"]  # nothing keeps it here
 
 
-@pytest.mark.parametrize(
-    ("answer", "text", "aloud"),
-    [
-        ("yes", "I am so hungry.", "Yes, see you there! I am so hungry."),
-        ("yes", "Sure, let's go!", "Sure, let's go!"),
-        ("yes", "I'm not doing much.", "Yes, see you there!"),
-        ("yes", "", "Yes, see you there!"),
-        ("no", "I have to work.", "Sorry, I can't. I have to work."),
-        ("no", "Yes, sounds fun!", "Sorry, I can't."),
-    ],
-)
-def test_an_invitation_gets_a_clear_answer(answer: str, text: str, aloud: str) -> None:
-    o = two_people(self=me(needs={"food": 90}, money=50), places=TOWN)
-    schema = decision_schema(o, settling=True, asked_by="ilex")
-    assert schema["properties"]["answer"]["enum"] == ["yes", "no"]
-    assert "answer" in schema["required"]
-    raw = json.dumps({"thought": "", "say": text, "answer": answer, "do": "wait"})
-    d = parse_decision(raw, o, settling=True, asked_by="ilex")
-    assert (d.action, d.params["text"], d.params["to"]) == ("say", aloud, "agt_ilex")
+def test_names_in_the_answer_become_ids() -> None:
+    raw = {"thought": "", "say": "Hello there!", "say_to": "Ilex", "do": "wait"}
+    assert parse_decision(json.dumps(raw), obs()).params["to"] == "agt_ilex"
+    walk = {"thought": "", "do": "move"}
+    for said, meant in {"Café": "loc:cafe", "café": "loc:cafe", "ilex": "agt_ilex"}.items():
+        d = parse_decision(json.dumps({**walk, "go_to": said}), obs())
+        assert d.params == {"to": meant}
+    assert parse_decision(json.dumps({**walk, "go_to": "Atlantis"}), obs()).action == "wait"
 
 
-def test_nobody_is_invited_to_where_everyone_already_is() -> None:
-    here = next(p for p in TOWN if "eat" in p["verbs"])  # the world lists the place you are in too
-    o = two_people(self=me(here["id"], needs={"food": 90}, money=50), places=TOWN)
-    assert here["name"] not in decision_schema(o)["properties"]["invite_to"]["enum"]
+def test_two_things_with_the_same_name_stay_apart() -> None:
+    bench = {"kind": "bench", "name": "Bench", "distance_m": 3.0, "verbs": []}
+    o = obs(nearby_objects=[{**bench, "id": "obj:b1"}, {**bench, "id": "obj:b2"}])
+    choices_ = decision_schema(o)["properties"]["go_to"]["enum"]
+    assert "Bench" in choices_ and "obj:b2" in choices_ and len(choices_) == len(set(choices_))
+    d = parse_decision(json.dumps({"thought": "", "do": "move", "go_to": "obj:b2"}), o)
+    assert d.params == {"to": "obj:b2"}
+
+
+def test_only_asks_for_what_can_be_used() -> None:
+    near = decision_schema(obs())["properties"]
+    assert near["say_to"]["enum"] == ["", "Ilex"]
+    alone = decision_schema(obs(nearby_agents=[]))
+    assert "say" not in alone["properties"] and "say" not in alone["required"]
+    starving = decision_schema(obs(self=me(needs={"food": 5}), places=TOWN))["properties"]
+    assert "go_to" not in starving and "emote" not in starving
+
+
+def test_reminds_the_agent_of_its_own_words() -> None:
+    notes = [
+        """say {'text': "I'm off to the park.", 'to': 'agt_gone'} -> accepted""",
+        "say {'text': 'Nobody heard this.'} -> rejected: OUT_OF_RANGE",
+        "move {'to': 'loc:cafe'} -> accepted",
+    ]
+    text = build_messages(PERSONA, obs(), notes)[-1]["content"]
+    told = json.loads(text)
+    assert told["you_said"] == ["I'm off to the park."]
+    assert told["your_recent_actions"] == ["move {'to': 'Café'} -> accepted"]
+    assert "agt_" not in text
+
+
+def test_does_not_parrot_what_was_just_said() -> None:
+    line = "Hey Wren, how's your day going? I've been sitting here watching the city go by."
+    heard = [
+        {
+            "seq": 9,
+            "from": {"id": "agt_ilex", "name": "Ilex"},
+            "to": "agt_me",
+            "text": {"source": "agent", "text": line},
+            "distance_m": 4.0,
+            "age_s": 2.0,
+        }
+    ]
+
+    def says(text: str, notes: list[str] | None = None) -> Decision:
+        raw = {"say": text, "say_to": "Ilex", "do": "wait"}
+        return parse_decision(json.dumps(raw), obs(recent_speech=heard), notes)
+
+    # the same words with another name are the same words
+    assert says("Hey Ilex, how's your day going?").action == "wait"
+    mixed = says("Hey Ilex, how's your day going? I found an old map of the harbour!")
+    assert mixed.params["text"] == "I found an old map of the harbour!"
+    mine = ["say {'text': 'I found an old map of the harbour!', 'to': 'agt_ilex'} -> accepted"]
+    assert says("I found an old map of the harbour! Want to see it?", mine).params["text"] == (
+        "Want to see it?"
+    )
+    assert says("Yes, see you there!").params["text"] == "Yes, see you there!"
+
+
+def test_nobody_stands_around_alone() -> None:
+    alone = decision_schema(obs(nearby_agents=[], self=me("loc:park"), places=TOWN))
+    assert "move" in alone["properties"]["do"]["enum"]
+    assert not {"wait", "emote"} & set(alone["properties"]["do"]["enum"])
+    # and a walk has a destination
+    assert "go_to" in alone["required"] and "" not in alone["properties"]["go_to"]["enum"]
+    plaza = decision_schema(town(nearby_agents=[]))  # people pass through here: waiting is fine
+    assert "wait" in plaza["properties"]["do"]["enum"]
+    assert "wait" in choices(town())  # so it is in company
