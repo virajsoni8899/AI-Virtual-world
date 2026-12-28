@@ -39,7 +39,7 @@ async def test_migration_and_persist() -> None:
         assert await store.ensure_dev_agent("wren") == agent_id
         intent = Intent(agent_id, "01JFB7Q2K8M3X9Z4C6V1N0P5RT", "move", {"to": "loc:cafe"})
         ack = AckResult(agent_id, intent.action_id, "accepted")
-        at = datetime(2026, 12, 22, 10, 0, 0, tzinfo=UTC)
+        at = datetime.now(UTC)  # recent, or it is outside the dedupe window
         result = TickResult(
             tick=1,
             acks=[ack],
