@@ -6,6 +6,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile
 COPY protocol/schemas protocol/schemas
+COPY world world
 COPY apps/web apps/web
 RUN pnpm --filter web build
 
