@@ -92,6 +92,16 @@ class Hub:
         if box := self._agents.get(agent_id):
             self.detach_agent(agent_id, box)
 
+    async def remove(self, agent_id: str) -> None:
+        """Its owner takes the agent out of the world; what it has is kept for its return."""
+        self.disconnect(agent_id)
+        events = self.world.leave(agent_id)
+        if events:
+            self._pending.extend(events)
+            life = self.world.lives[agent_id]
+            await self.store.save_lives({agent_id: life})
+            self._saved_lives[agent_id] = life
+
     def attach_spectator(self, conn: Connection, first: str | None = None) -> Outbox:
         box = self._outbox(conn, self._spectators.discard)
         if first is not None:

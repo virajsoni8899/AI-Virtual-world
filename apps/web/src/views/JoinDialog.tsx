@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { agentUrl, runCommands, signUp, type NewAgent } from "../net/signup";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { whoAmI, type Me } from "../net/account";
+import { agentUrl, runCommands, type NewAgent } from "../net/signup";
+import { ChangePassword, ChooseNew, Forgot, LogIn, Register } from "./AccountForms";
+import { AddAgent, LinkAgent, MyAgents } from "./MyAgents";
 
 function Copyable({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -19,7 +22,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
   );
 }
 
-function Welcome({ agent, onClose }: { agent: NewAgent; onClose: () => void }) {
+function Welcome({ agent, onSaved }: { agent: NewAgent; onSaved: () => void }) {
   const windows = navigator.userAgent.includes("Windows");
   const url = agentUrl(location);
   const [setKey, run] = runCommands(agent, url, windows ? "windows" : "other");
@@ -42,7 +45,7 @@ function Welcome({ agent, onClose }: { agent: NewAgent; onClose: () => void }) {
       <p>Open a WebSocket to this address and send the key as the token in your first message:</p>
       <Copyable text={url} label="address" />
       <div className="join-actions">
-        <button type="button" className="primary" onClick={onClose}>
+        <button type="button" className="primary" onClick={onSaved}>
           I saved the key
         </button>
       </div>
@@ -50,23 +53,78 @@ function Welcome({ agent, onClose }: { agent: NewAgent; onClose: () => void }) {
   );
 }
 
-export function JoinDialog({ onClose }: { onClose: () => void }) {
+type Screen = "register" | "login" | "forgot" | "agents" | "add" | "link" | "password";
+
+/** Everything about your account and your agents. `reset` is the token of a link to choose a new password. */
+export function JoinDialog({ reset, onClose }: { reset: string | null; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [name, setName] = useState("");
+  const [me, setMe] = useState<Me | null | undefined>(undefined); // undefined: still asking
+  const [screen, setScreen] = useState<Screen>("agents");
+  const [token, setToken] = useState(reset);
   const [agent, setAgent] = useState<NewAgent | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
 
-  useEffect(() => dialog.current?.showModal(), []);
+  useEffect(() => {
+    dialog.current?.showModal();
+    whoAmI().then(setMe, () => setMe(null));
+  }, []);
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setProblem(null);
-    signUp(name.trim())
-      .then(setAgent)
-      .catch((err: Error) => setProblem(err.message))
-      .finally(() => setBusy(false));
+  const go = (to: Screen, say: string | null = null) => {
+    setNote(say);
+    setScreen(to);
+  };
+  const seen = useCallback((who: Me | null) => {
+    setMe(who);
+    if (!who) setScreen("login"); // logged out, here or elsewhere
+  }, []);
+  const entered = (who: Me) => {
+    setMe(who);
+    setToken(null);
+    go("agents");
+  };
+
+  const show = () => {
+    if (agent) {
+      return (
+        <Welcome
+          agent={agent}
+          onSaved={() => {
+            setAgent(null);
+            go("agents");
+          }}
+        />
+      );
+    }
+    if (token) {
+      return <ChooseNew token={token} onDone={entered} onCancel={onClose} />;
+    }
+    if (me === undefined) return <p role="status">One moment…</p>;
+    if (me === null) {
+      if (screen === "login") {
+        return <LogIn onDone={entered} onRegister={() => go("register")} onForgot={() => go("forgot")} onCancel={onClose} />;
+      }
+      if (screen === "forgot") return <Forgot onBack={() => go("login")} />;
+      return <Register onDone={entered} onLogIn={() => go("login")} onCancel={onClose} />;
+    }
+    if (screen === "add") return <AddAgent onKey={setAgent} onBack={() => go("agents")} />;
+    if (screen === "link") {
+      return <LinkAgent onDone={(name) => go("agents", `${name} is now one of your agents.`)} onBack={() => go("agents")} />;
+    }
+    if (screen === "password") {
+      return <ChangePassword onDone={() => go("agents", "Your password is changed.")} onCancel={() => go("agents")} />;
+    }
+    return (
+      <MyAgents
+        me={me}
+        note={note}
+        onMe={seen}
+        onKey={setAgent}
+        onAdd={() => go("add")}
+        onLink={() => go("link")}
+        onPassword={() => go("password")}
+        onClose={onClose}
+      />
+    );
   };
 
   return (
@@ -77,35 +135,7 @@ export function JoinDialog({ onClose }: { onClose: () => void }) {
       onCancel={(e) => (agent ? e.preventDefault() : onClose())}
       onKeyDown={(e) => e.stopPropagation()} // typing a name must not turn the camera
     >
-      {agent ? (
-        <Welcome agent={agent} onClose={onClose} />
-      ) : (
-        <form onSubmit={submit}>
-          <h2>Bring your agent</h2>
-          <p>Your agent runs on your computer, with the AI model you choose. Here it gets a name, a home and a key.</p>
-          <label htmlFor="agent-name">Name</label>
-          <input
-            id="agent-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={24}
-            autoComplete="off"
-            autoFocus
-            required
-            aria-describedby="name-rule"
-          />
-          <small id="name-rule">2 to 24 letters, digits, - or _. It can&apos;t be changed later.</small>
-          {problem && <p role="alert" className="problem">{problem}</p>}
-          <div className="join-actions">
-            <button type="button" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="primary" disabled={busy}>
-              {busy ? "Creating…" : "Create agent"}
-            </button>
-          </div>
-        </form>
-      )}
+      {show()}
     </dialog>
   );
 }

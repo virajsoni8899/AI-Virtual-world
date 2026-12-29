@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Table, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -9,8 +9,18 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from agentworld_server.world.sim import TickResult
 from awp import new_agent_id
 
-from .store import DEDUPE_WINDOW_HOURS, DEV_OWNER_ID
-from .tables import actions, agent_keys, agents, events, lives, owners
+from .store import DEDUPE_WINDOW_HOURS, DEV_OWNER_ID, Account
+from .tables import (
+    accounts,
+    actions,
+    agent_keys,
+    agents,
+    events,
+    lives,
+    logins,
+    owners,
+    resets,
+)
 
 
 def _async_url(url: str) -> str:
@@ -21,6 +31,9 @@ def _async_url(url: str) -> str:
 
 def _key(agent_id: str, key_hash: str) -> Insert:
     return insert(agent_keys).values(id=key_hash[:32], agent_id=agent_id, key_hash=key_hash)
+
+
+_ACCOUNT = select(accounts.c.id, accounts.c.username, accounts.c.email, accounts.c.password)
 
 
 class PgStore:
@@ -67,7 +80,9 @@ class PgStore:
         agent_id = new_agent_id()
         try:
             async with self.engine.begin() as conn:
-                await conn.execute(insert(owners).values(id=owner_id, display_name=name))
+                await conn.execute(
+                    insert(owners).values(id=owner_id, display_name=name).on_conflict_do_nothing()
+                )
                 await conn.execute(insert(agents).values(id=agent_id, owner_id=owner_id, name=name))
                 await conn.execute(_key(agent_id, key_hash))
         except IntegrityError:
@@ -92,6 +107,107 @@ class PgStore:
             await conn.execute(delete(agent_keys).where(agent_keys.c.agent_id == found[0]))
             await conn.execute(_key(found[0], new_hash))
         return found[0]
+
+    async def create_account(self, account: Account) -> Literal["username", "email"] | None:
+        a = account
+        try:
+            async with self.engine.begin() as conn:
+                await conn.execute(insert(owners).values(id=a.id, display_name=a.username))
+                await conn.execute(
+                    insert(accounts).values(
+                        id=a.id, username=a.username, email=a.email, password=a.password
+                    )
+                )
+        except IntegrityError:
+            same_name = func.lower(accounts.c.username) == a.username.lower()
+            async with self.engine.connect() as conn:
+                row = (await conn.execute(_ACCOUNT.where(same_name))).first()
+            return "username" if row else "email"
+        return None
+
+    async def find_account(self, login: str) -> Account | None:
+        query = _ACCOUNT.where(
+            or_(
+                func.lower(accounts.c.username) == login.lower(),
+                func.lower(accounts.c.email) == login.lower(),
+            )
+        )
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(query)).first()
+        return Account(*row) if row else None
+
+    async def set_password(self, account_id: str, password: str) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                update(accounts).where(accounts.c.id == account_id).values(password=password)
+            )
+            for table in (logins, resets):
+                await conn.execute(delete(table).where(table.c.account_id == account_id))
+
+    async def _add_token(
+        self, table: Table, token_hash: str, account_id: str, until: datetime
+    ) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(delete(table).where(table.c.expires_at <= datetime.now(UTC)))
+            await conn.execute(
+                insert(table).values(token_hash=token_hash, account_id=account_id, expires_at=until)
+            )
+
+    async def add_login(self, token_hash: str, account_id: str, until: datetime) -> None:
+        await self._add_token(logins, token_hash, account_id, until)
+
+    async def _account_for(self, table: Table, token_hash: str) -> Account | None:
+        query = _ACCOUNT.join(table, table.c.account_id == accounts.c.id).where(
+            table.c.token_hash == token_hash, table.c.expires_at > datetime.now(UTC)
+        )
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(query)).first()
+        return Account(*row) if row else None
+
+    async def account_for_login(self, token_hash: str) -> Account | None:
+        return await self._account_for(logins, token_hash)
+
+    async def end_login(self, token_hash: str) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(delete(logins).where(logins.c.token_hash == token_hash))
+
+    async def add_reset(self, token_hash: str, account_id: str, until: datetime) -> None:
+        await self._add_token(resets, token_hash, account_id, until)
+
+    async def account_for_reset(self, token_hash: str) -> Account | None:
+        return await self._account_for(resets, token_hash)
+
+    async def agents_of(self, account_id: str) -> list[tuple[str, str, bool]]:
+        query = (
+            select(agents.c.id, agents.c.name, agents.c.status)
+            .where(agents.c.owner_id == account_id)
+            .order_by(agents.c.created_at, agents.c.id)
+        )
+        async with self.engine.connect() as conn:
+            rows = await conn.execute(query)
+            return [(r.id, r.name, r.status == "removed") for r in rows]
+
+    async def set_key(self, agent_id: str, key_hash: str | None) -> None:
+        status = "removed" if key_hash is None else "active"
+        async with self.engine.begin() as conn:
+            await conn.execute(delete(agent_keys).where(agent_keys.c.agent_id == agent_id))
+            if key_hash is not None:
+                await conn.execute(_key(agent_id, key_hash))
+            await conn.execute(update(agents).where(agents.c.id == agent_id).values(status=status))
+
+    async def link_agent(self, agent_id: str, account_id: str) -> bool:
+        query = (
+            update(agents)
+            .where(
+                agents.c.id == agent_id,
+                agents.c.owner_id != DEV_OWNER_ID,
+                agents.c.owner_id.not_in(select(accounts.c.id)),
+            )
+            .values(owner_id=account_id)
+            .returning(agents.c.id)
+        )
+        async with self.engine.begin() as conn:
+            return (await conn.execute(query)).first() is not None
 
     async def load_lives(self) -> dict[str, dict[str, Any]]:
         async with self.engine.connect() as conn:

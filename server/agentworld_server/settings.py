@@ -23,7 +23,8 @@ class Settings(BaseSettings):
     roles: dict[str, str] = {"sam": "police"}
     # The residents of whoever runs the world: nobody can sign up under these names.
     reserved_names: list[str] = ["wren", "ilex", "maya", "theo", "sam"]
-    signups_per_hour: int = 5  # from one address
+    signups_per_hour: int = 5  # new agents, and new accounts, from one address
+    agents_per_account: int = 5  # in use; removed agents do not count
     # dev:<name> works only from this computer. True: from the local network too (Docker needs it).
     dev_from_network: bool = False
     hello_timeout_s: float = 10.0

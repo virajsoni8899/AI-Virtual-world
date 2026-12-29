@@ -175,7 +175,9 @@ async def test_connects_with_a_key_and_only_under_its_own_name(server_url: str) 
     import httpx
 
     base = server_url.replace("ws://", "http://").removesuffix("/v1/awp")
+    me = {"username": "Ann", "email": "ann@example.com", "password": "correct horse"}
     async with httpx.AsyncClient() as http:
+        assert (await http.post(f"{base}/v1/account", json=me)).status_code == 201
         mine = (await http.post(f"{base}/v1/agents", json={"name": "Keyed"})).json()
 
     async def quiet(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:

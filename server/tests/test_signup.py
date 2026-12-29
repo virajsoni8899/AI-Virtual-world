@@ -25,7 +25,18 @@ def make(tiny_city_path: Path, tmp_path: Path) -> Make:
     return settings
 
 
+def account(c: TestClient) -> None:
+    """Agents belong to accounts: have one, and be logged in."""
+    if c.get("/v1/account").json() is None:
+        me = {"username": "Ann", "email": "ann@example.com", "password": "correct horse"}
+        r = c.post("/v1/account", json=me)
+        if r.status_code == 409:  # from before a restart
+            r = c.post("/v1/account/login", json={"login": "Ann", "password": me["password"]})
+        assert r.status_code in (200, 201), r.text
+
+
 def sign_up(c: TestClient, name: str) -> dict[str, str]:
+    account(c)
     r = c.post("/v1/agents", json={"name": name})
     assert r.status_code == 201, r.text
     body: dict[str, str] = r.json()
@@ -55,6 +66,7 @@ def test_sign_up_then_connect_with_the_key(make: Make) -> None:
 @pytest.mark.parametrize("name", ["x", "a" * 25, "two words", "<b>hi</b>", "", "né"])
 def test_names_have_rules(make: Make, name: str) -> None:
     with TestClient(create_app(make())) as c:
+        account(c)
         r = c.post("/v1/agents", json={"name": name})
         assert r.status_code == 422
         assert "2 to 24" in r.json()["detail"]
@@ -69,6 +81,7 @@ def test_a_name_can_be_taken_once_whatever_its_capitals(make: Make) -> None:
 @pytest.mark.parametrize("name", ["Sam", "MAYA"])
 def test_nobody_can_pose_as_a_resident_or_officer(make: Make, name: str) -> None:
     with TestClient(create_app(make())) as c:
+        account(c)
         assert c.post("/v1/agents", json={"name": name}).status_code == 409
 
 
@@ -91,6 +104,7 @@ def test_a_replaced_key_stops_working(make: Make) -> None:
 
 def test_sign_ups_are_limited(make: Make) -> None:
     with TestClient(create_app(make(signups_per_hour=3))) as c:
+        account(c)
         codes = [c.post("/v1/agents", json={"name": f"bot-{i}"}).status_code for i in range(5)]
         assert codes == [201, 201, 201, 429, 429]
 
@@ -129,6 +143,7 @@ def test_agents_keys_and_lives_survive_a_restart(make: Make) -> None:
         assert agent.money == 77
         assert agent.place == "loc:a"
         assert 11 < agent.needs["food"] <= 12
+        account(c)
         assert c.post("/v1/agents", json={"name": "Nova"}).status_code == 409
 
 

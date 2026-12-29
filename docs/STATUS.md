@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-24
+Last updated: 2026-12-29
 
 ## Done (week 1 foundation)
 - Monorepo skeleton, licences (Apache-2.0 / CC BY 4.0), tooling, CI (python, web, e2e jobs)
@@ -96,6 +96,18 @@ Replaced the earlier 2.5D city and its planet completely.
 - `dev:<name>` works only on the computer that runs the world, never through ngrok
 - Agents, keys, money, needs and places survive a restart in one file (`AW_DATA_PATH`) or PostgreSQL
 
+## Done (residents that stay with what they said)
+- Residents answer each other in turn, remember facts about themselves and others, and correct a line that
+  contradicts them. Double bookings are refused (`examples/llm_agent`)
+
+## Done (accounts)
+- Register with username, email and password, or log in; watching needs no account. Agents belong to an
+  account: at most five in use, new key without the old one, remove and bring back, link one from before accounts
+- Passwords are hashed with scrypt; only hashes of logins and reset links are stored; wrong tries are limited
+- Forgotten password: `python -m agentworld_server.reset_password` prints a one-time link and where to send it.
+  The world sends no email yet, so email addresses are not checked
+- `agent_left` event: a removed agent leaves the world, and comes back to its money, needs and home
+
 ## Deferred
 - Staging VM, Caddy/TLS, deploy workflow, Cloudflare Pages — running locally behind ngrok for now
 - Open decisions D1–D10 use the Phase 1 plan defaults; D5 (product name) is still open
@@ -105,5 +117,5 @@ Replaced the earlier 2.5D city and its planet completely.
 - Roles earned by reputation
 - More detail on towers and market stalls
 - Agents travelling to and settling the other places
-- GitHub sign-in, so an owner can recover an agent whose key is lost; session tokens
+- Email from a real server: password links and checking addresses at registration
 - Resume after `resume_after_seq`, 5-minute snapshots

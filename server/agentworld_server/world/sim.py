@@ -240,6 +240,17 @@ class World:
             data["role"] = a.role
         return [self._event("agent_joined", agent_id, place.id, data)]
 
+    def leave(self, agent_id: str) -> list[WorldEvent]:
+        """Take the agent out of the world. What it has is kept in ``lives`` for its return."""
+        a = self._agents.get(agent_id)
+        if a is None:
+            return []
+        events = [*self._end_activity(a, "left"), *self._stand_up(a)]
+        self.lives[agent_id] = self._life(a)
+        events.append(self._event("agent_left", agent_id, a.place, {"name": a.name}))
+        del self._agents[agent_id]
+        return events
+
     def _free_home(self, agent_id: str, name: str) -> str | None:
         """The same agent lands on the same home after a restart unless someone took it first."""
         for p in self.city.places.values():
@@ -248,8 +259,12 @@ class World:
         homes = self.city.homes
         if not homes:
             return None
-        start = zlib.crc32(agent_id.encode()) % len(homes)
         taken = {a.home for a in self._agents.values()}
+        before = self.lives.get(agent_id, {}).get("home")
+        if before in homes and before not in taken:
+            return str(before)
+        taken |= {life.get("home") for i, life in self.lives.items() if i != agent_id}
+        start = zlib.crc32(agent_id.encode()) % len(homes)
         for k in range(len(homes)):
             home = homes[(start + k) % len(homes)]
             if home not in taken:
@@ -258,13 +273,14 @@ class World:
 
     def current_lives(self) -> dict[str, dict[str, Any]]:
         """What is worth keeping about every agent, for the next time the world starts."""
+        return {a.id: self._life(a) for a in self._agents.values()}
+
+    def _life(self, a: _Agent) -> dict[str, Any]:
         return {
-            a.id: {
-                "money": a.money,
-                "needs": {n: round(v, 1) for n, v in a.needs.items()},
-                "place": a.place,
-            }
-            for a in self._agents.values()
+            "money": a.money,
+            "needs": {n: round(v, 1) for n, v in a.needs.items()},
+            "place": a.place,
+            "home": a.home,
         }
 
     def set_present(self, agent_id: str, present: bool) -> None:

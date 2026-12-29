@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { resetToken } from "./net/account";
 import { connectSpectator, loadMap } from "./net/spectate";
 import { placeName, useWorld, type Needs } from "./store/world";
 import { JoinDialog } from "./views/JoinDialog";
@@ -140,13 +141,31 @@ function JobBoard() {
 export function App() {
   const [view, setView] = useState<"3d" | "2d">("3d");
   const [error, setError] = useState<string | null>(null);
-  const [joining, setJoining] = useState(false);
+  const [reset, setReset] = useState(() => resetToken(location.hash)); // came with a link to choose a new password
+  const [joining, setJoining] = useState(reset !== null);
   const connected = useWorld((s) => s.connected);
   const agentCount = useWorld((s) => Object.keys(s.agents).length);
   const feed = useWorld((s) => s.feed);
   const rotate = useWorld((s) => s.rotate);
   const quality = useWorld((s) => s.quality);
   const setQuality = useWorld((s) => s.setQuality);
+
+  useEffect(() => {
+    // the link must not stay behind in the address bar or the history
+    if (reset) history.replaceState(null, "", location.pathname + location.search);
+  }, [reset]);
+
+  useEffect(() => {
+    // the link may also be pasted into a tab that shows the world already
+    const pasted = () => {
+      const token = resetToken(location.hash);
+      if (!token) return;
+      setReset(token);
+      setJoining(true);
+    };
+    addEventListener("hashchange", pasted);
+    return () => removeEventListener("hashchange", pasted);
+  }, []);
 
   useEffect(() => {
     loadMap()
@@ -206,7 +225,16 @@ export function App() {
           Bring your agent
         </button>
       </header>
-      {joining && <JoinDialog onClose={() => setJoining(false)} />}
+      {joining && (
+        <JoinDialog
+          key={reset}
+          reset={reset}
+          onClose={() => {
+            setJoining(false);
+            setReset(null);
+          }}
+        />
+      )}
       <main className="stage">
         {error ? <p className="error">{error}</p> : view === "3d" ? <World /> : <MapView2D />}
         <aside className="feed">

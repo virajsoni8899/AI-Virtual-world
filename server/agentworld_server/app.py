@@ -11,6 +11,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from agentworld_server.api.account import Guard
+from agentworld_server.api.account import router as account_router
 from agentworld_server.api.agents import SignUpLimit
 from agentworld_server.api.agents import router as agents_router
 from agentworld_server.api.routes import router
@@ -52,6 +54,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings, app.state.store, app.state.world = settings, store, world
         app.state.hub = hub
         app.state.signups = SignUpLimit(settings.signups_per_hour)
+        app.state.registrations = SignUpLimit(settings.signups_per_hour)
+        app.state.guard = Guard()
+        app.state.counting_agents = asyncio.Lock()
         task = asyncio.create_task(hub.run())
         try:
             yield
@@ -67,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Agent World", version="0.1.0", lifespan=lifespan)
     app.include_router(router)
+    app.include_router(account_router)
     app.include_router(agents_router)
     app.add_api_websocket_route("/v1/awp", agent_endpoint)
     app.add_api_websocket_route("/v1/spectate", spectate_endpoint)

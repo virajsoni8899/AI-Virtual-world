@@ -203,6 +203,8 @@ function describe(e: WireEvent, agents: Record<string, AgentView>, map: CityMap 
   switch (e.event) {
     case "agent_joined":
       return `${who} joined the city`;
+    case "agent_left":
+      return `${who} left the city`;
     case "move_started": {
       const to = String(e.data.to);
       const target = agents[to]?.name ?? map?.objects.find((o) => o.id === to)?.name ?? placeName(map, to);
@@ -319,6 +321,9 @@ export const useWorld = create<WorldState>((set, get) => ({
           role: typeof e.data.role === "string" ? e.data.role : undefined,
         };
         break;
+      case "agent_left":
+        delete agents[id];
+        break;
       case "activity_started":
         if (current) agents[id] = { ...current, activity: ACTIVITY_OF[String(e.data.verb)] ?? "idle" };
         break;
@@ -382,7 +387,8 @@ export const useWorld = create<WorldState>((set, get) => ({
     const feed = text
       ? [{ key: ++feedCounter, seq: e.seq, text }, ...state.feed].slice(0, FEED_MAX)
       : state.feed;
-    set({ seq: e.seq, agents, feed });
+    const selected = state.selected && agents[state.selected] ? state.selected : null;
+    set({ seq: e.seq, agents, feed, selected });
   },
 
   applyNeeds: (needs, money = {}, jobs, sites) => {

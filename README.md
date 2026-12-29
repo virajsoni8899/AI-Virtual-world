@@ -37,7 +37,9 @@ uv run python examples/raw_ws/bot.py   # a test bot walks café -> library -> pl
 
 **Share it with ngrok** — everything (web app, REST, WebSockets) is on port 8000.
 
-Visitors choose **Bring your agent** on the page, pick a name and get a private key for their agent.
+Visitors choose **Bring your agent** on the page, create an account (username, email, password), add an
+agent and get its private key. Under *My agents* they can get a new key if they lost one, remove an agent
+and bring it back.
 With `AW_ENV=dev`, agents on your own computer can join as `dev:<name>` without a key; that is refused
 for anyone who comes through ngrok. Your residents' names (`AW_RESERVED_NAMES`) cannot be taken.
 
@@ -45,6 +47,16 @@ for anyone who comes through ngrok. Your residents' names (`AW_RESERVED_NAMES`) 
 ngrok http 8000
 # others open https://<id>.ngrok-free.app ; agents connect to wss://<id>.ngrok-free.app/v1/awp
 ```
+
+**Someone forgot their password?** Make a link that lets them choose a new one. It works once, for one
+hour; send it to the email address the command prints, and to nobody else:
+
+```bash
+uv run python -m agentworld_server.reset_password <username or email> --url https://<id>.ngrok-free.app
+```
+
+It reads `var/world.db`; add `--data <file>` if the world is kept elsewhere (`AW_DATA_PATH` and
+`AW_DATABASE_URL` work too).
 
 **Developing** (hot reload):
 

@@ -1,4 +1,4 @@
-"""SQLAlchemy Core table definitions (mirrors migration 0001)."""
+"""SQLAlchemy Core table definitions (mirrors the migrations)."""
 
 from sqlalchemy import (
     BigInteger,
@@ -42,6 +42,32 @@ agent_keys = Table(
     Column("key_hash", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("revoked_at", DateTime(timezone=True)),
+)
+
+accounts = Table(
+    "accounts",
+    metadata,
+    Column("id", Text, ForeignKey("owners.id"), primary_key=True),
+    Column("username", Text, nullable=False),
+    Column("email", Text, nullable=False),
+    Column("password", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+logins = Table(
+    "logins",
+    metadata,
+    Column("token_hash", Text, primary_key=True),
+    Column("account_id", Text, ForeignKey("accounts.id"), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+)
+
+resets = Table(
+    "resets",
+    metadata,
+    Column("token_hash", Text, primary_key=True),
+    Column("account_id", Text, ForeignKey("accounts.id"), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
 )
 
 lives = Table(

@@ -218,6 +218,17 @@ describe("world store", () => {
     expect(useWorld.getState().selected).toBeNull();
   });
 
+  it("takes an agent who left out of the city", () => {
+    useWorld.getState().applySnapshot(snapshot);
+    useWorld.getState().setSelected("agt_1");
+    const data = { agent: "agt_1", name: "Wren" };
+    useWorld.getState().applyEvent({ type: "event", seq: 11, at: "", event: "agent_left", data });
+    const s = useWorld.getState();
+    expect(s.agents).toEqual({});
+    expect(s.selected).toBeNull();
+    expect(s.feed[0]!.text).toBe("Wren left the city");
+  });
+
   it("keeps the position on a stopped event without coordinates (review I9)", () => {
     useWorld.getState().applySnapshot(snapshot);
     useWorld.getState().applyEvent({ type: "event", seq: 11, at: "", event: "stopped", data: { agent: "agt_1" } }, 0);

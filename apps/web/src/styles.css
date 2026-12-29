@@ -173,6 +173,23 @@ html, body, #root { margin: 0; height: 100%; background: #0f1117; color: var(--t
 .join button.primary { color: #17181d; background: var(--accent); font-weight: 600; }
 .join button:disabled { opacity: 0.6; cursor: default; }
 .join :focus-visible, .join-open:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.join button.link { padding: 0; color: var(--accent); background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+.join .swap { margin: 16px 0 0; text-align: center; }
+.join .password { position: relative; }
+.join .password input { padding-right: 68px; }
+.join .password button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); padding: 5px 10px; font-size: 13px; }
+.join .done { margin: 12px 0 0; color: var(--live); }
+.mine-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.mine-head span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.mine { margin: 12px 0 0; padding: 0; list-style: none; }
+.mine li { padding: 12px 0; border-top: 1px solid var(--border); }
+.mine .who { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.mine .who b { overflow-wrap: anywhere; }
+.mine .who span { flex: none; color: var(--muted); font-size: 13px; }
+.mine .who span.online { color: var(--live); }
+.mine .removed b { color: var(--muted); }
+.mine .do, .mine-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.mine-foot { justify-content: space-between; align-items: center; padding-top: 16px; border-top: 1px solid var(--border); }
 .join-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .copyable { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 8px 8px 8px 12px; background: #0f1117; border-radius: 9px; }
 .copyable code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; user-select: all; }
